@@ -127,11 +127,16 @@
    });path.closePath();return path
  }
  const clampVal=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
- function drawPiece(c,id,x,y,w,{outline=false,cut=false,image=null,shape='rectangle'}={}){
-  const a=art[id];if(!a&&id!=='photo')return;
-  const h=id==='photo'?(image? Math.min(1.65,Math.max(.4,image.height/image.width))*w:w):a.h/a.w*w;
+ function drawPiece(c,id,x,y,w,{outline=false,cut=false,image=null,shape='rectangle',layer=null}={}){
+  const a=art[id];if(!a&&id!=='photo'&&id!=='drawn')return;
+  const h=id==='drawn'?(layer?.ratio||1)*w:id==='photo'?(image? Math.min(1.65,Math.max(.4,image.height/image.width))*w:w):a.h/a.w*w;
   c.save();c.translate(x,y);c.scale(w/240,w/240);
-  if(id==='photo'){
+  if(id==='drawn'){
+   const p=new Path2D(),hh=h/w*240,pts=layer?.points||[];
+   pts.forEach(([x,y],i)=>i?p.lineTo(x*240,y*hh):p.moveTo(x*240,y*hh));p.closePath();
+   c.fillStyle=outline?'#fff':layer?.color||'#327d79';c.fill(p);
+   if(cut){c.lineWidth=1.4;c.strokeStyle='#132e37';c.stroke(p)}
+  }else if(id==='photo'){
    const hh=h/w*240,shapePath=new Path2D();
    if(shape==='oval')shapePath.ellipse(120,hh/2,119,hh/2-.5,0,0,2*Math.PI);
    else if(shape==='subject'&&image)shapePath.addPath(hull(image,hh));
@@ -173,9 +178,9 @@
  const make=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  function texture(layer,photos){
   const img=photos?.get(layer.photoId),a=P.art[layer.piece];
-  const r=a?a.h/a.w:img?clamp(img.height/img.width,.4,1.65):1;
+  const r=layer.piece==='drawn'?layer.ratio:a?a.h/a.w:img?clamp(img.height/img.width,.4,1.65):1;
   const c=make(480,Math.ceil(480*r));
-  P.drawPiece(c.getContext('2d'),layer.piece,0,0,480,{image:img,shape:layer.shape});
+  P.drawPiece(c.getContext('2d'),layer.piece,0,0,480,{image:img,shape:layer.shape,layer});
   return c
  }
  function prepare(layers,photos){return layers.map(l=>({...l,tex:texture(l,photos)}))}

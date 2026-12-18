@@ -49,6 +49,7 @@
     KS.photos.clearCache();
     $('#editor').classList.add('hidden');
     $('#home').classList.remove('hidden');
+    KS.workbench?.refresh();
     const grid = $('#newGrid');
     grid.innerHTML = '';
     Object.entries(KS.TYPES).forEach(([k, t]) => grid.append(
@@ -66,6 +67,7 @@
           h('span', { class: 'proj-thumb' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
           h('span', { class: 'proj-meta' }, h('b', null, p.name), h('small', null, KS.TYPES[p.type].label + ' · ' + new Date(p.updated).toLocaleDateString()))),
         h('div', { class: 'proj-actions' },
+          h('button', { class: 'mini', title: 'Share editable design', onclick: () => KS.workbench.exportDesign('card',p) }, 'Share'),
           h('button', { class: 'mini', title: 'Duplicate', onclick: () => duplicate(p) }, 'Copy'),
           h('button', { class: 'mini danger', title: 'Delete', onclick: () => delProject(p) }, 'Delete')))
     ));
@@ -1028,7 +1030,7 @@
   }
   function share(files) {
     if (coarse && navigator.canShare && navigator.canShare({ files })) {
-      navigator.share({ files, title: S.project.name }).catch((e) => { if (e.name !== 'AbortError') files.forEach(download); });
+      navigator.share({ files, title: S.project?.name || 'Keepsake' }).catch((e) => { if (e.name !== 'AbortError') files.forEach(download); });
     } else files.forEach(download);
   }
   function sharePdf(idx) {
@@ -1090,7 +1092,11 @@
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
     showHome();
   }
-  const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock});
+  KS.workbench=KS.workbenchInit({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,openProject,pushHistory,changed});
+  $('#openStencils').onclick=KS.workbench.stencils;
+  $('#openFiles').onclick=KS.workbench.toolsMenu;
+  $('#btnFiles').onclick=KS.workbench.projectMenu;
+  const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock,saveEditable:(p)=>KS.workbench.exportDesign('card',p)});
   KS.designer.gallery($('#occasionGallery'),(id)=>newProject('card',id));
   KS.art.hero($('#hero').getContext('2d'));
   $('#start').onclick=()=>$('#occasionTitle').scrollIntoView({behavior:'smooth'});

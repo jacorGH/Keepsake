@@ -1,4 +1,4 @@
-KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
+KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditable})=>{
  const {motif,star}=KS.art;
  const P=KS.paper,names={...KS.art.names,...Object.fromEntries(Object.entries(P.designs).map(([k,d])=>[k,d.name]))};
  const effect=()=>S.project.settings.effect||'wings';
@@ -66,7 +66,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
    if(s.popupLayers!=null){
       if(!P.isClassic(s.effect)||!Array.isArray(s.popupLayers)||!s.popupLayers.length||s.popupLayers.length>6)throw Error();
       for(const l of s.popupLayers){
-       if(!Object.hasOwn(P.art,l.piece)||l.photoId||!Number.isFinite(l.x)||l.x<-.35||l.x>.55||!Number.isFinite(l.y)||l.y<-.20||l.y>.88||!Number.isFinite(l.size)||l.size<.2||l.size>1||!Number.isFinite(l.depth)||l.depth<.08||l.depth>.34)throw Error()
+       if(l.piece==='photo'||l.photoId)throw Error();KS.portable.layer(l)
       }
    }
    for(const list of Object.values(p.extras)){
@@ -257,10 +257,10 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
        const ready=gif.cloneNode(true);ready.disabled=false;ready.onclick=()=>share([file]);gif.replaceWith(ready)
      }catch(e){toast(e.message);gif.disabled=false;gif.textContent='Try again'}
    },'wide');
-   openModal(h('div',{class:'sheet'},heading('Send a card'),btn('▷ Preview opening',()=>view(b,id),'primary wide'),links,gif,
+   openModal(h('div',{class:'sheet'},heading('Send a card'),btn('▷ Preview opening',()=>view(b,id),'primary wide'),links,gif,btn('Share editable card file',()=>saveEditable(S.project),'wide'),
    hint('The GIF plays automatically in many messaging apps. It shows the cover and opening at reduced resolution. Use Print for the complete high-resolution card.')));
    const url=await link(data).catch(()=>'');
-   if(!url){links.append(hint(!data?'Photos stay on this device. Send a GIF to include them.':'Interactive links need a short card on a hosted site. You can still send a GIF.'));return}
+   if(!url){links.append(hint(!data?'For a card with photos, share a GIF or an editable card file.':'Interactive links need a short card on a hosted site. You can still send a GIF.'));return}
    const body=encodeURIComponent('A card for you 💌 '+url);
    const row=h('div',{class:'btn-row'});
    if(navigator.share)row.append(btn('Share',async()=>{try{await navigator.share({title:'Keepsake',text:'A card for you 💌',url})}catch(e){if(e.name!=='AbortError')toast('Use Copy link instead.')}}));

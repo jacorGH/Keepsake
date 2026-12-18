@@ -1,7 +1,7 @@
 /* Network-first service worker: always tries the latest files from GitHub Pages,
    falls back to the cached copy when offline. Bump CACHE when you change the file list. */
-const CACHE = 'keepsake-v7';
-const ASSETS = ['./', './index.html', './css/app.css', './js/templates.js', './js/render.js', './js/store.js', './js/app.js','./js/art.js','./js/paper.js','./js/designer.js','./js/pop.js',
+const CACHE = 'keepsake-v8';
+const ASSETS = ['./', './index.html', './css/app.css', './js/templates.js', './js/render.js', './js/store.js', './js/app.js','./js/art.js','./js/paper.js','./js/designer.js','./js/portable.js','./js/workbench.js','./js/pop.js',
   './manifest.webmanifest', './icons/brand.png', './icons/maskable.png', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

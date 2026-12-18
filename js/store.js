@@ -9,14 +9,16 @@
     open() {
       if (dbp) return dbp;
       dbp = new Promise((res, rej) => {
-        const r = indexedDB.open('keepsake', 1);
+        const r = indexedDB.open('keepsake', 2);
         r.onupgradeneeded = () => {
           const d = r.result;
           if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos', { keyPath: 'id' });
           if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' });
           if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'id' });
+          if (!d.objectStoreNames.contains('stencils')) d.createObjectStore('stencils', { keyPath: 'id' });
         };
-        r.onsuccess = () => res(r.result);
+        r.onsuccess = () => {r.result.onversionchange=()=>r.result.close();res(r.result)};
+        r.onblocked = () => rej(new Error('Close other Keepsake tabs and reopen the app to upgrade storage.'));
         r.onerror = () => rej(r.error);
       });
       return dbp;
@@ -29,6 +31,30 @@
     put(store, v) { return this.tx(store, 'readwrite', (s) => s.put(v)); },
     del(store, id) { return this.tx(store, 'readwrite', (s) => s.delete(id)); },
     all(store) { return this.tx(store, 'readonly', (s) => s.getAll()); },
+    async importBatch(records) {
+      const d=await this.open(),keys=Object.keys(records);
+      return new Promise((res,rej)=>{
+        const t=d.transaction(keys,'readwrite');
+        t.oncomplete=()=>res();t.onabort=()=>rej(t.error||new Error('Could not restore the files.'));t.onerror=()=>{};
+        try{for(const key of keys)for(const row of records[key])t.objectStore(key).add(row)}
+        catch(e){t.abort();rej(e)}
+      })
+    },
+    async snapshot(){
+      const d=await this.open(),keys=['projects','stencils','photos','meta'];
+      const tx=d.transaction(keys,'readonly');
+      const photoRows=new Promise((resolve,reject)=>{
+        const rows=[];let size=0,r=tx.objectStore('photos').openCursor();
+        r.onerror=()=>reject(r.error);
+        r.onsuccess=()=>{const cur=r.result;if(!cur){resolve(rows);return}
+          const v=cur.value;size+=v.data?.byteLength||0;
+          if(size>132*1024*1024){reject(new Error('This library is too large for a single mobile backup file. Export individual projects and stencils.'));try{tx.abort()}catch{}return}
+          rows.push(v);cur.continue()
+        }
+      });
+      const vals=await Promise.all(keys.map(k=>k==='photos'?photoRows:req(tx.objectStore(k).getAll())));
+      return Object.fromEntries(keys.map((k,i)=>[k,vals[i]]))
+    },
   };
 
   // ---------------- image helpers ----------------
@@ -217,6 +243,16 @@
       return m;
     },
 
+    // Validate a portable raster file, recreating only its thumbnail. Keep the original bytes.
+    async preparePortable(id,data,type,added,name){
+      const img=await loadImg(new Blob([data],{type}));
+      if(!img.naturalWidth||!img.naturalHeight||Math.max(img.naturalWidth,img.naturalHeight)>3000)throw Error('A photo exceeds the supported 3000 px size.');
+      const alpha=type==='image/png',t=scaleToCanvas(img,320,!alpha),thumb=await toBlob(t,alpha?'image/png':'image/jpeg',.8);
+      const meta={id,w:img.naturalWidth,h:img.naturalHeight,added:added||Date.now(),alpha,thumb:await thumb.arrayBuffer()};
+      if(name)meta.name=name;
+      t.width=t.height=0;
+      return {photo:{id,data,type},meta}
+    },
     // Preview-quality image for the editor. Returns null while loading (calls onload when ready).
     get(id, filter) {
       const e = this.cache.get(id);

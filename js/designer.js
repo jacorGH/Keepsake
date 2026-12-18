@@ -26,7 +26,7 @@
   categories.forEach(k=>tabs.append(btn(k,()=>select(k),'small')));
   root.replaceChildren(tabs,grid);select('Birthday')
  }
- function edit({S,openModal,closeModal,pushHistory,changed,toast}){
+ function edit({S,openModal,closeModal,pushHistory,changed,toast,standalone=false,stencilName='',onApply=null}){
   let base=P.isClassic(S.project.settings.effect)?S.project.settings.effect:'custom',draft=P.layersFor(base,S.project.settings),selected=0;
   const imgs=new Map(),tex=new Map(),preview=canvas(860,640),ctx=preview.getContext('2d');
   let paper=P.sample(base),open=true;
@@ -41,7 +41,7 @@
   }
   function renderPreview(){
    paper.paperTextures=draft.map(l=>{
-      const key=l.piece==='photo'?'photo:'+l.photoId+':'+(l.shape||'rectangle'):l.piece;
+      const key=l.piece==='photo'?'photo:'+l.photoId+':'+(l.shape||'rectangle'):l.piece==='drawn'?'drawn:'+JSON.stringify([l.points,l.color,l.ratio]):l.piece;
       if(!tex.has(key)||l.piece==='photo'&&imgs.has(l.photoId)&&tex.get(key).width===0)tex.set(key,P.texture(l,imgs));
       return {...l,tex:tex.get(key)}
    });
@@ -67,9 +67,9 @@
   function refresh(){
     count.textContent=draft.length+' of 6 layers';list.replaceChildren();controls.replaceChildren();
     draft.forEach((l,i)=>{
-      const k=l.piece==='photo'?'photo:'+l.photoId+':'+(l.shape||'rectangle'):l.piece,sw=canvas(90,90),c=sw.getContext('2d'),a=P.art[l.piece],img=imgs.get(l.photoId),r=a?a.h/a.w:img?clamp(img.height/img.width,.4,1.65):1,w=Math.min(76,76/r);
-      P.drawPiece(c,l.piece,(90-w)/2,(90-w*r)/2,w,{image:img,shape:l.shape});
-      list.append(el('button',{class:'layer-row'+(i===selected?' on':''),'aria-pressed':i===selected,onclick:()=>{selected=i;refresh()}},sw,el('span',{},(i+1)+'. '+(a?.title||'Personal photo')),el('small',{},i===0?'Back':i===draft.length-1?'Front':'')))
+      const sw=canvas(90,90),c=sw.getContext('2d'),a=P.art[l.piece],img=imgs.get(l.photoId),r=l.piece==='drawn'?l.ratio:a?a.h/a.w:img?clamp(img.height/img.width,.4,1.65):1,w=Math.min(76,76/r);
+      P.drawPiece(c,l.piece,(90-w)/2,(90-w*r)/2,w,{image:img,shape:l.shape,layer:l});
+      list.append(el('button',{class:'layer-row'+(i===selected?' on':''),'aria-pressed':i===selected,onclick:()=>{selected=i;refresh()}},sw,el('span',{},(i+1)+'. '+(a?.title||(l.piece==='drawn'?l.label||'Drawn shape':'Personal photo'))),el('small',{},i===0?'Back':i===draft.length-1?'Front':'')))
     });
     if(draft[selected]){
       const move=dir=>{const j=selected+dir;if(j<0||j>=draft.length)return;[draft[j],draft[selected]]=[draft[selected],draft[j]];selected=j;refresh()};
@@ -77,34 +77,94 @@
         const l=draft[selected],shape=el('select',{'aria-label':'Photo cut shape',onchange:e=>{l.shape=e.target.value;refresh()}},el('option',{value:'rectangle'},'Rectangle'),el('option',{value:'oval'},'Oval'),el('option',{value:'subject'},'Subject outline (transparent PNG)'));
         shape.value=l.shape||'rectangle';controls.append(el('label',{class:'layer-range'},'Photo cut shape',shape))
       }
+      if(draft[selected].piece==='drawn'){
+        const l=draft[selected],color=el('input',{type:'color',value:l.color,'aria-label':'Drawn shape color',oninput:e=>{l.color=e.target.value;renderPreview()}});
+        controls.append(el('label',{class:'stencil-inline'},'Shape color',color))
+      }
       controls.append(row('Width','size',.20,1,.01,'%'),row('Left / right','x',-.35,.55,.01,'%'),row('Back / front','y',-.20,.88,.01,'%'),row('Mount depth','depth',.08,.34,.01,'%'),
        el('div',{class:'btn-row'},btn('Move behind',()=>move(-1),'small'),btn('Move forward',()=>move(1),'small'),btn('Remove',()=>{draft.splice(selected,1);selected=Math.max(0,selected-1);refresh()},'small danger')))
     }else controls.append(hint('Add a piece or choose a base design.'));
     renderPreview()
   }
+  const stencilPick=el('select',{'aria-label':'Saved stencil'},el('option',{value:''},'Choose a saved stencil'));
+  const saved=new Map();
+  KS.db.all('stencils').then(rows=>{for(const s of rows.sort((a,b)=>b.updated-a.updated)){saved.set(s.id,s);stencilPick.append(el('option',{value:s.id},s.name))}}).catch(e=>toast(e.message));
+  async function loadStencil(append){
+    const st=saved.get(stencilPick.value);if(!st){toast('Choose a saved stencil.');return}
+    if(append&&draft.length+st.layers.length>6){toast('The combined design would exceed 6 layers.');return}
+    try{await Promise.all(st.layers.filter(l=>l.photoId).map(l=>load(l.photoId)));const incoming=JSON.parse(JSON.stringify(st.layers));
+      if(!append){base=st.base;basePick.value=base;draft=incoming;selected=0;paper=P.sample(base)}
+      else{selected=draft.length;draft.push(...incoming)}
+      tex.clear();refresh()
+    }catch(e){toast(e.message)}
+  }
+  const drawBox=el('div',{class:'draw-box hidden'}),dcanvas=canvas(600,420),dc=dcanvas.getContext('2d'),drawColor=el('input',{type:'color',value:'#267480','aria-label':'Stencil fill color'}),drawName=el('input',{type:'text',maxlength:80,placeholder:'Shape name',value:'My shape','aria-label':'Drawn shape name'});
+  let points=[],drag=false;
+  function paint(){
+    dc.clearRect(0,0,dcanvas.width,dcanvas.height);dc.fillStyle='#fff';dc.fillRect(0,0,dcanvas.width,dcanvas.height);
+    dc.strokeStyle='#e6efeb';dc.lineWidth=1;
+    for(let x=20;x<600;x+=20){dc.beginPath();dc.moveTo(x,0);dc.lineTo(x,420);dc.stroke()}
+    for(let y=20;y<420;y+=20){dc.beginPath();dc.moveTo(0,y);dc.lineTo(600,y);dc.stroke()}
+    if(!points.length)return;dc.beginPath();points.forEach(([x,y],i)=>i?dc.lineTo(x,y):dc.moveTo(x,y));
+    if(points.length>2){dc.closePath();dc.fillStyle=drawColor.value+'66';dc.fill()}dc.strokeStyle=drawColor.value;dc.lineWidth=3;dc.stroke();
+    for(const [i,p] of points.entries())if(i===0||i===points.length-1){dc.beginPath();dc.arc(...p,5,0,2*Math.PI);dc.fillStyle='#163e47';dc.fill()}
+  }
+  function record(e){
+    const r=dcanvas.getBoundingClientRect(),x=clamp((e.clientX-r.left)*600/r.width,4,596),y=clamp((e.clientY-r.top)*420/r.height,4,416),last=points.at(-1);
+    if(points.length<1200&&(!last||Math.hypot(x-last[0],y-last[1])>4)){points.push([x,y]);paint()}
+  }
+  dcanvas.onpointerdown=e=>{e.preventDefault();drag=true;dcanvas.setPointerCapture(e.pointerId);record(e)};
+  dcanvas.onpointermove=e=>{if(drag)record(e)};dcanvas.onpointerup=dcanvas.onpointercancel=()=>{drag=false};
+  drawColor.oninput=paint;
+  function addDrawn(){
+    if(points.length<3){toast('Draw or tap at least 3 points.');return}
+    let xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);
+    if(w<12||h<12){toast('Make the outline a little wider and taller.');return}
+    const ratio=clamp(h/w,.4,1.65),ww=Math.max(w,h/ratio)*1.055,hh=ww*ratio,ox=(Math.min(...xs)+Math.max(...xs)-ww)/2,oy=(Math.min(...ys)+Math.max(...ys)-hh)/2;
+    const step=Math.max(1,Math.ceil(points.length/300)),pts=points.filter((_,i)=>i%step===0||i===points.length-1).map(([x,y])=>[+(clamp((x-ox)/ww,0,1)).toFixed(4),+(clamp((y-oy)/hh,0,1)).toFixed(4)]);
+    if(draft.length>=6){toast('Use up to 6 layers in one card.');return}
+    add({piece:'drawn',points:pts,ratio,color:drawColor.value,label:drawName.value.trim()||'Drawn shape',...defaultLayer()});
+    drawBox.classList.add('hidden');points=[];paint()
+  }
+  drawBox.append(hint('Draw one continuous boundary, or tap around the shape. The outline closes automatically. Keep it in one piece.'),dcanvas,el('div',{class:'designer-add'},drawName,drawColor),el('div',{class:'btn-row'},btn('Undo point',()=>{points.pop();paint()},'small'),btn('Clear',()=>{points=[];paint()},'small'),btn('Add drawn shape',addDrawn,'primary small')));paint();
+  const drawToggle=btn('Draw a shape',()=>{drawBox.classList.toggle('hidden');if(!drawBox.classList.contains('hidden'))drawBox.scrollIntoView({block:'nearest'})},'small');
+  const nameField=el('input',{type:'text',maxlength:120,value:stencilName||'',placeholder:'Stencil name','aria-label':'Stencil name'});
+  const saveWrap=el('div',{class:'designer-add '+(standalone?'':'hidden')},nameField);
+  const saveLibrary=btn('Save to stencil library',async()=>{
+    if(!draft.length){toast('Add at least one layer.');return}
+    if(!saveWrap.contains(nameField))return;
+    if(saveWrap.classList.contains('hidden')){saveWrap.classList.remove('hidden');nameField.focus();saveLibrary.textContent='Save named stencil';return}
+    const name=nameField.value.trim();if(!name){nameField.focus();toast('Name your stencil.');return}
+    saveLibrary.disabled=true;try{
+      const spec={name,base,layers:JSON.parse(JSON.stringify(draft))};
+      if(onApply)await onApply(spec);
+      else{const rec={id:KS.portable.uid('s'),...spec,updated:Date.now()};await KS.db.put('stencils',rec);saved.set(rec.id,rec);stencilPick.append(el('option',{value:rec.id},rec.name));stencilPick.value=rec.id;toast('Saved to stencil library.');saveWrap.classList.add('hidden');saveLibrary.textContent='Save to stencil library'}
+    }catch(e){toast(e.message)}finally{saveLibrary.disabled=false}
+  },standalone?'primary wide':'wide');
   const apply=btn('Use this pop-up',()=>{
     if(!draft.length){toast('Add at least one layer.');return}
     pushHistory();Object.assign(S.project.settings,{effect:base,popupLayers:JSON.parse(JSON.stringify(draft))});
     closeModal();changed(true);toast('Pop-up updated')
   },'primary wide');
-  body.append(head('Pop-up designer',closeModal),previewWrap,el('div',{class:'btn-row'},previewBtn,count),
+  body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),previewWrap,el('div',{class:'btn-row'},previewBtn,count),
    el('div',{class:'designer-group'},el('label',{},'Start from a base design'),el('div',{class:'designer-add'},basePick,btn('Load base',()=>{base=basePick.value;draft=P.layersFor(base);selected=0;paper=P.sample(base);refresh()},'small'))),
-   el('div',{class:'designer-group'},el('label',{},'Add a layer'),el('div',{class:'designer-add'},piecePick,choose),el('div',{class:'designer-add'},photoPick,btn('Add photo',async()=>{if(photoPick.value)await addPhoto(photoPick.value)},'small'),btn('Upload',()=>file.click(),'small')),file),
-   el('h4',{},'Layers · back to front'),list,controls,apply,
+   el('div',{class:'designer-group'},el('label',{},'My stencil library'),el('div',{class:'designer-add'},stencilPick,btn('Load',()=>loadStencil(false),'small'),btn('Add layers',()=>loadStencil(true),'small'))),
+   el('div',{class:'designer-group'},el('label',{},'Add a layer'),el('div',{class:'designer-add'},piecePick,choose),el('div',{class:'designer-add'},photoPick,btn('Add photo',async()=>{if(photoPick.value)await addPhoto(photoPick.value)},'small'),btn('Upload',()=>file.click(),'small')),file,el('div',{class:'btn-row'},drawToggle),drawBox),
+   el('h4',{},'Layers · back to front'),list,controls,standalone?null:apply,saveWrap,saveLibrary,
    hint('The layout is a digital preview. For paper, fit each piece inside the closed card and attach it to a separate folding mount. Choose rectangle, oval or a simple subject outline for a transparent PNG.'));
   openModal(body);Promise.all(draft.filter(l=>l.photoId).map(l=>load(l.photoId))).then(()=>{tex.clear();refresh()}).catch(e=>toast(e.message));refresh()
  }
  // Printer units: 100 art units correspond to one inch. PDF canvas is 200 dpi.
  async function kit({S,openModal,closeModal,share,toast}){
-  const id=S.project.settings.effect,project=S.project,front=S.built.byKey.front;
+  const id=S.project.settings.effect,project=S.project;let front=S.built.byKey.front;
   const layers=P.layersFor(id,project.settings),imgs=new Map();
   try{for(const l of layers)if(l.photoId&&!imgs.has(l.photoId)){
     const pic=await KS.photos.loadScaled(l.photoId,'none',1600);if(!pic)throw Error('A pop-up photo is missing. Replace it in the designer.');imgs.set(l.photoId,pic)
   }}catch(e){toast(e.message);return}
-  const title=P.designs[id].name,body=el('div',{class:'sheet designer-sheet'}),preview=el('div',{class:'kit-pages'}),outline=el('input',{type:'checkbox'}),paper=el('select',{'aria-label':'Paper size'},el('option',{value:'letter'},'US Letter'),el('option',{value:'a4'},'A4'));
+  const title=project.stencilName||P.designs[id].name,body=el('div',{class:'sheet designer-sheet'}),preview=el('div',{class:'kit-pages'}),outline=el('input',{type:'checkbox'}),paper=el('select',{'aria-label':'Paper size'},el('option',{value:'letter'},'US Letter'),el('option',{value:'a4'},'A4'));
   paper.value=project.settings.paper==='a4'?'a4':'letter';
   let sheets=[];
-  const label=(c,s,x,y,size=17,color='#173e48')=>{c.font=size+'px Arial';c.fillStyle=color;c.fillText(s,x,y)};
+  const label=(c,s,x,y,size=17,color='#173e48')=>{c.font=size+'px Arial';c.fillStyle=color;c.fillText(s,x,y,Math.max(20,c.canvas.width/2-x-35))};
   function draw(){
    sheets=[];preview.replaceChildren();
    const size=paper.value==='a4'?[8.27,11.69]:[8.5,11],W=Math.round(size[0]*100),H=Math.round(size[1]*100),m=42;
@@ -144,7 +204,7 @@
    let a=null,y=170,pageNo=1;
    function next(){a=page('Cut-out pieces '+pageNo++,'Numbered art and mount strips go together.');y=167}
    for(const [i,l] of layers.entries()){
-    const art=P.art[l.piece],img=imgs.get(l.photoId),ratio=art?art.h/art.w:img?clamp(img.height/img.width,.4,1.65):1;
+    const art=P.art[l.piece],img=imgs.get(l.photoId),ratio=l.piece==='drawn'?l.ratio:art?art.h/art.w:img?clamp(img.height/img.width,.4,1.65):1;
     // Cut-outs scale with the selected folded card. Cap their height to the available page.
     const aw=Math.min(l.size*.83*front.w*100,(front.h-.6)*100/ratio, W-2*m-6, (H-435)/ratio);
     const ah=aw*ratio,depth=clamp(l.depth*front.w*100,36,Math.min(105,(W-2*m-16)/4)), stripW=depth*4,sh=60;
@@ -153,7 +213,7 @@
     label(a,(i+1)+'. '+(art?.title||'Personal photo'),m,y+18,19);
     label(a,'Artwork '+(aw/100).toFixed(2)+' in wide',m,y+41,15);
     const x=m+(W-2*m-aw)/2;
-    P.drawPiece(a,l.piece,x,y+51,aw,{image:img,shape:l.shape,outline:outline.checked,cut:true});
+    P.drawPiece(a,l.piece,x,y+51,aw,{image:img,shape:l.shape,outline:outline.checked,cut:true,layer:l});
     const sx=(W-stripW)/2,sy=y+ah+61;
     a.strokeStyle='#1a353d';a.lineWidth=1.25;a.strokeRect(sx,sy,stripW,sh);
     for(let j=0;j<4;j++){
@@ -166,13 +226,17 @@
    sheets.forEach((p,i)=>{const fig=el('figure',{},p.c,el('figcaption',{},'Page '+(i+1)+' / '+sheets.length));preview.append(fig)})
   }
   outline.onchange=draw;paper.onchange=draw;
+  const foldPick=el('select',{'aria-label':'Card fold size'},el('option',{value:'half'},'Half-fold'),el('option',{value:'quarter'},'Quarter-fold'));
+  foldPick.value=project.settings.fold||'half';
+  foldPick.onchange=()=>{const b=KS.build({...project,settings:{...project.settings,fold:foldPick.value,paper:paper.value}});front=b.byKey.front;draw()};
+  if(project.stencilName)paper.onchange=foldPick.onchange;
   const save=btn('Save or share stencil PDF',async()=>{
    save.disabled=true;
    try{const result=[];for(const p of sheets){const blob=await KS.toBlob(p.c,'image/jpeg',.96);result.push({w:p.w,h:p.h,pxW:p.c.width,pxH:p.c.height,buf:await blob.arrayBuffer()})}
-    share([new File([KS.pdf.make(result)],'Keepsake-'+id+'-kit.pdf',{type:'application/pdf'})]);
+    share([new File([KS.pdf.make(result)],(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60)||'keepsake')+'-kit.pdf',{type:'application/pdf'})]);
    }catch(e){toast(e.message)}finally{save.disabled=false}
   },'primary wide');
-  body.append(head('Paper pop-up kit',closeModal),el('div',{class:'btn-row'},paper,el('label',{},outline,' Outline only')),preview,save,hint('Includes a folding guide and separately numbered pieces for each layer. Use 100% scaling. The paper mount is a practical starting point; check clearances for your card before attaching.'));
+  body.append(head('Paper pop-up kit',closeModal),el('div',{class:'btn-row'},paper,project.stencilName?foldPick:null,el('label',{},outline,' Outline only')),preview,save,project.stencilName?null:btn('Save to My stencils',()=>KS.workbench.saveStencilCopy({name:title,base:id,layers:JSON.parse(JSON.stringify(layers))},()=>kit({S,openModal,closeModal,share,toast})),'wide'),btn('Share editable stencil file',()=>KS.workbench.exportDesign('stencil',{id:KS.portable.uid('s'),name:title,base:id,layers:JSON.parse(JSON.stringify(layers)),updated:Date.now()},()=>kit({S,openModal,closeModal,share,toast})),'wide'),hint('Includes a folding guide and separately numbered pieces for each layer. Use 100% scaling. The paper mount is a practical starting point; check clearances for your card before attaching.'));
   draw();openModal(body)
  }
  KS.designer={gallery,edit,kit};

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="application-version" content="4.0">
+  <meta name="application-version" content="5.0">
   <title>Keepsake — cards, collages & prints</title>
   <meta name="description" content="Turn photos from your phone or the web into printable cards, collages and photo prints.">
   <meta name="theme-color" content="#fafaf6">
@@ -23,6 +23,10 @@
 <body>
   <section id="home" class="view">
     <header class="home-head"><div class="brand"><img src="icons/brand.png" alt="" width="47" height="47"><h1>Keepsake</h1></div><button class="btn" onclick="document.querySelector('#projects').scrollIntoView({behavior:'smooth'})">My projects</button></header>
+    <nav class="workspace-nav" aria-label="Design library">
+      <button id="openStencils" class="workspace-link"><span class="workspace-icon" aria-hidden="true">✂</span><span><b>My stencils</b><small id="stencilCount">Library</small></span><span aria-hidden="true">›</span></button>
+      <button id="openFiles" class="workspace-link"><span class="workspace-icon" aria-hidden="true">⇅</span><span><b>Backup &amp; import</b><small>Save or open designs</small></span><span aria-hidden="true">›</span></button>
+    </nav>
     <div class="hero"><div><div class="eyebrow">✦ &nbsp; POP-UP CARDS</div><h2>Make it <i>pop.</i></h2><p>Send a card that comes to life, or print it with cutouts to craft by hand.</p><button class="btn primary" id="start">Browse pop-ups &nbsp; →</button><button id="demo">▷ &nbsp;Preview</button></div><canvas id="hero" width="1140" height="700"></canvas></div>
     <h2 class="section-title" id="occasionTitle">Pop-up card templates</h2>
     <section id="occasionGallery" aria-label="Pop-up templates"></section>
@@ -38,7 +42,7 @@
       <button id="btnBack" class="icon-btn" aria-label="Back to projects">‹</button>
       <button id="projName" class="proj-name" title="Rename"></button>
       <button id="btnUndo" class="icon-btn" aria-label="Undo" disabled>↶</button>
-      <button id="send" class="btn primary">Send</button><button id="btnPrint" class="btn">Print</button>
+      <button id="send" class="btn primary">Send</button><button id="btnPrint" class="btn">Print</button><button id="btnFiles" class="icon-btn" aria-label="Design files" title="Design files">⋯</button>
     </header>
     <div class="ed-main">
       <div class="ed-canvas">
@@ -66,6 +70,6 @@
   <script src="js/templates.js"></script>
   <script src="js/render.js"></script>
   <script src="js/store.js"></script>
-  <script src="js/art.js"></script><script src="js/paper.js"></script><script src="js/designer.js"></script><script src="js/pop.js"></script><script src="js/app.js"></script>
+  <script src="js/art.js"></script><script src="js/paper.js"></script><script src="js/designer.js"></script><script src="js/portable.js"></script><script src="js/workbench.js"></script><script src="js/pop.js"></script><script src="js/app.js"></script>
 </body>
 </html>
