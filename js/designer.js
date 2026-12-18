@@ -29,7 +29,7 @@
  function edit({S,openModal,closeModal,pushHistory,changed,toast,standalone=false,stencilName='',onApply=null}){
   let base=P.isClassic(S.project.settings.effect)?S.project.settings.effect:'custom',draft=P.layersFor(base,S.project.settings),selected=0;
   const imgs=new Map(),tex=new Map(),preview=canvas(860,640),ctx=preview.getContext('2d');
-  let paper=P.sample(base),open=true;
+  let paper=P.sample(base),open=true;const cam=P.camera();
   const body=el('div',{class:'sheet designer-sheet'}),list=el('div',{class:'layer-list'}),controls=el('div',{class:'layer-controls'}),count=el('span',{class:'hint'});
   const basePick=el('select',{'aria-label':'Starter design'},Object.entries(P.designs).map(([k,d])=>el('option',{value:k},d.name)));basePick.value=base;
   const piecePick=el('select',{'aria-label':'Paper artwork'},Object.values(P.art).map(a=>el('option',{value:a.id},a.title)));
@@ -45,9 +45,12 @@
       if(!tex.has(key)||l.piece==='photo'&&imgs.has(l.photoId)&&tex.get(key).width===0)tex.set(key,P.texture(l,imgs));
       return {...l,tex:tex.get(key)}
    });
-   P.frame(ctx,paper,base,open?6:0)
+   P.frame(ctx,paper,base,open?6:0,cam)
   }
   const previewWrap=el('div',{class:'designer-preview'},preview);
+  const orbitChange=P.orbit(preview,cam,renderPreview,{active:()=>open});
+  const orbitBar=el('div',{class:'orbit-controls designer-orbit'},btn('−',()=>orbitChange('-'),'small'),btn('+',()=>orbitChange('+'),'small'),btn('Reset view',()=>orbitChange('Home'),'small'));
+  orbitBar.children[0].setAttribute('aria-label','Zoom out');orbitBar.children[1].setAttribute('aria-label','Zoom in');
   const previewBtn=btn('Show closed card',()=>{open=!open;previewBtn.textContent=open?'Show closed card':'Show open card';renderPreview()},'small');
   const add=(l)=>{if(draft.length>=6){toast('Use up to 6 layers in one card.');return}draft.push(l);selected=draft.length-1;refresh()};
   const defaultLayer=()=>({x:.16,y:.50,size:.65,depth:.18});
@@ -81,7 +84,7 @@
         const l=draft[selected],color=el('input',{type:'color',value:l.color,'aria-label':'Drawn shape color',oninput:e=>{l.color=e.target.value;renderPreview()}});
         controls.append(el('label',{class:'stencil-inline'},'Shape color',color))
       }
-      controls.append(row('Width','size',.20,1,.01,'%'),row('Left / right','x',-.35,.55,.01,'%'),row('Back / front','y',-.20,.88,.01,'%'),row('Mount depth','depth',.08,.34,.01,'%'),
+      controls.append(row('Width','size',.20,1.45,.01,'%'),row('Left / right','x',-.35,.55,.01,'%'),row('Back / front','y',-.20,.88,.01,'%'),row('Mount depth','depth',.08,.34,.01,'%'),
        el('div',{class:'btn-row'},btn('Move behind',()=>move(-1),'small'),btn('Move forward',()=>move(1),'small'),btn('Remove',()=>{draft.splice(selected,1);selected=Math.max(0,selected-1);refresh()},'small danger')))
     }else controls.append(hint('Add a piece or choose a base design.'));
     renderPreview()
@@ -146,7 +149,7 @@
     pushHistory();Object.assign(S.project.settings,{effect:base,popupLayers:JSON.parse(JSON.stringify(draft))});
     closeModal();changed(true);toast('Pop-up updated')
   },'primary wide');
-  body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),previewWrap,el('div',{class:'btn-row'},previewBtn,count),
+  body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),previewWrap,el('p',{class:'orbit-hint'},'Drag to turn the preview · Pinch to zoom'),orbitBar,el('div',{class:'btn-row'},previewBtn,count),
    el('div',{class:'designer-group'},el('label',{},'Start from a base design'),el('div',{class:'designer-add'},basePick,btn('Load base',()=>{base=basePick.value;draft=P.layersFor(base);selected=0;paper=P.sample(base);refresh()},'small'))),
    el('div',{class:'designer-group'},el('label',{},'My stencil library'),el('div',{class:'designer-add'},stencilPick,btn('Load',()=>loadStencil(false),'small'),btn('Add layers',()=>loadStencil(true),'small'))),
    el('div',{class:'designer-group'},el('label',{},'Add a layer'),el('div',{class:'designer-add'},piecePick,choose),el('div',{class:'designer-add'},photoPick,btn('Add photo',async()=>{if(photoPick.value)await addPhoto(photoPick.value)},'small'),btn('Upload',()=>file.click(),'small')),file,el('div',{class:'btn-row'},drawToggle),drawBox),
@@ -200,13 +203,13 @@
    c.drawImage(pic,W*.47,490,W*.49,W*.49*.75);
    label(c,'Assembly preview',W*.54,795,17);
    label(c,'Size check',m,H-128,18);c.fillStyle='#173e48';c.fillRect(m,H-108,100,3);label(c,'1 inch',m+114,H-100,16);
-   label(c,'Physical placement may need adjustment; dry-fit before gluing.',m,H-78,16);
+   label(c,'Oversize digital layers are scaled to fit; dry-fit before gluing.',m,H-78,16);
    let a=null,y=170,pageNo=1;
    function next(){a=page('Cut-out pieces '+pageNo++,'Numbered art and mount strips go together.');y=167}
    for(const [i,l] of layers.entries()){
     const art=P.art[l.piece],img=imgs.get(l.photoId),ratio=l.piece==='drawn'?l.ratio:art?art.h/art.w:img?clamp(img.height/img.width,.4,1.65):1;
     // Cut-outs scale with the selected folded card. Cap their height to the available page.
-    const aw=Math.min(l.size*.83*front.w*100,(front.h-.6)*100/ratio, W-2*m-6, (H-435)/ratio);
+    const aw=Math.min(l.size*.83*front.w*100,front.w*94,(front.h-.6)*100/ratio, W-2*m-6, (H-435)/ratio);
     const ah=aw*ratio,depth=clamp(l.depth*front.w*100,36,Math.min(105,(W-2*m-16)/4)), stripW=depth*4,sh=60;
     const rowH=ah+sh+92;
     if(!a||y+rowH>H-90)next();

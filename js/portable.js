@@ -24,7 +24,7 @@
   return out.buffer
  }
  function layer(v){
-  valid(goodObj(v)&&str(v.piece,40)&&num(v.x,-.35,.55)&&num(v.y,-.20,.88)&&num(v.size,.20,1)&&num(v.depth,.08,.34),'An invalid pop-up layer was found.');
+  valid(goodObj(v)&&str(v.piece,40)&&num(v.x,-.35,.55)&&num(v.y,-.20,.88)&&num(v.size,.20,1.45)&&num(v.depth,.08,.34),'An invalid pop-up layer was found.');
   const out={piece:v.piece,x:v.x,y:v.y,size:v.size,depth:v.depth};
   if(v.piece==='photo'){
    valid(ident(v.photoId),'Missing image reference.');out.photoId=v.photoId;

@@ -1,7 +1,7 @@
 # Keepsake | Pop-up card studio
 
-Release 5.0 · Always distribute this project as `keepsake.zip`.
-Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons and js directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
+Release 6.0 · Always distribute this project as `keepsake.zip`.
+Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
 
@@ -66,3 +66,12 @@ manifest.webmanifest  icons/   PWA install
 - **Backup & import → Create backup** exports a dated `keepsake-backup-*.json` file containing every saved project, stencil, and original photo in the library (including unassigned photos). Save the backup in a safe location such as Files or iCloud Drive. It is manual; there is no automatic sync. Backups are limited to 180 MB to keep mobile browser memory manageable. If a library is too large, export individual projects/stencils instead. If a source photo was intentionally deleted before exporting, the unavailable reference is omitted and the interface warns about it.
 - **Choose file** previews the counts of projects, stencils and photos before import. Restore creates new copies with remapped IDs, so existing projects are never overwritten. Imported images retain the original bytes. Files are validated and saved as an atomic batch. Do not share full backups with strangers: backups and editable design files contain private photos and messages in plain JSON.
 - Existing v4 data migrates automatically with an added IndexedDB stencils store. If an old tab prevents the upgrade, close it and reopen Keepsake.
+
+## Release 6.0 — Interactive 3D cards and deluxe artwork
+
+- Open a card, then drag to orbit the scene through a full turn. Drag up/down to tilt; pinch, scroll, or use the plus/minus buttons to zoom. Use Reset view to return to its original angle. On classic pop-ups, slide Open angle to fold and unfold the paper manually. Keyboard users can focus the canvas and use arrows, plus/minus, and Home.
+- Folded pages, the central crease and each separate pop-up layer occupy a perspective 3D scene with depth-tested occlusion. The 3D viewer and layer designer run locally using WebGL and include a Canvas fallback. This is an illustrated paper model, not a physically exact paper-fold simulation.
+- In the Christmas gallery, try Christmas village deluxe and Bethlehem • deluxe nativity. Eight original, detailed, individually editable illustrations are included in the art directory, with connected contour paths for cutouts. These layers are also available in the designer for other occasions.
+- Wider artwork can fill more of the digital card. The printable kit caps cutouts to the available folded-card width and height, so some oversized digital pieces are reduced for printing. Dry-fit each mount and piece before gluing; paper kits are not mechanically verified prototypes.
+- The interactive share link carries the viewable card design; the recipient can freely orbit it. Animated GIFs remain fixed movies. Existing projects, basic templates, custom photos, stencils, imports, exports and backup remain compatible.
+- The app icon/name and output archive name remain unchanged.

@@ -218,6 +218,7 @@
   function insideEls(left, PW, PH, th,effect) {
     const mn = Math.min(PW, PH), m = mn * 0.1, els = [];
     if(left==='art')els.push({type:'insideArt',x:0,y:0,w:PW,h:PH,effect:effect||'wings'});
+    if(effect==='village-deluxe'||effect==='nativity-deluxe')els.push({type:'insideArt',x:PW,y:0,w:PW,h:PH,effect});
     if (left === 'photo') els.push(P('inside-photo', m, m, PW - 2 * m, PH - 2 * m, { frame: 'border' }));
     else if (left === 'quote') els.push(T('inside-quote', m, m, PW - 2 * m, PH - 2 * m, th.title, th.sample.quote, { size: mn * 72 * 0.085, color: th.accent }));
     els.push(T('inside-msg', PW + m, m, PW - 2 * m, PH - 2 * m, th.body, th.sample.msg, { size: mn * 72 * (left==='art'?.081:.06), color: th.ink }));

@@ -109,6 +109,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
      out.note=canvas(Math.floor(src.width/2),src.height);
      out.note.getContext('2d').drawImage(src,-out.note.width,0)
    }
+   if(out.inside)P.split(out);
    if(b.paper&&out.inside){
      const customPhotos=new Map();
      for(const l of b.paper)if(l.photoId&&!customPhotos.has(l.photoId)){
@@ -116,17 +117,18 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
        if(!img)throw Error('A pop-up image is missing. Replace it in Designer.');
        customPhotos.set(l.photoId,img)
      }
-     P.split(out);out.paperTextures=P.prepare(b.paper,customPhotos);
+     out.paperTextures=P.prepare(b.paper,customPhotos);
    }
    return out
  }
  // Perspective projection around the spine. The two halves of the inner spread meet at x=0.
- function frame(c,p,id,t,back=false){
-   if(!back&&P.isClassic(id)&&p.left&&p.paperTextures){P.frame(c,p,id,t);return}
+ function frame(c,p,id,t,back=false,cam){
+   if(!back&&P.isClassic(id)&&p.left&&p.paperTextures){P.frame(c,p,id,t,cam);return}
    const W=c.canvas.width,H=c.canvas.height,ar=p.front.width/p.front.height;
    const u=clamp(t/.95),q=u*u*(3-2*u),a=q*Math.PI,cos=Math.cos(a),sin=Math.sin(a);
    const wide=!!p.inside&&!back;
    const w0=Math.min(W*.72,H*.78*ar),w=w0+(Math.min(W*.46,H*.73*ar)-w0)*(wide?q:0),height=w/ar;
+   if(wide&&p.left){P.frame3D(c,p,id,t,cam)}else{
    c.clearRect(0,0,W,H);c.save();c.translate(W/2,H*.52);
    c.shadowBlur=W*.035;c.shadowColor='#4e26663b';c.shadowOffsetY=W*.02;
    if(back)c.drawImage(p.back,-w0/2,-w0/ar/2,w0,w0/ar);
@@ -152,7 +154,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
      const width=w*Math.abs(cos);
      if(width>0)c.drawImage(cos<0&&p.back?p.back:p.front,-width/2,-height/2,width,height)
    }
-   c.restore();
+   c.restore();}
    if(back||t<.55||id==='plain')return;
    const age=t-.55;
    if(id==='lights'){c.fillStyle='rgba(27,14,58,'+(.75*clamp(age*2)*clamp(4.8-age))+')';c.fillRect(0,0,W,H)}
@@ -180,25 +182,45 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    let p;
    try{p=await pages(b)}catch(e){toast(e.message);return}
    const el=canvas(1200,1200),c=el.getContext('2d'),title=h('h2',null,'A card for you');
-   let raf,opened=false,reverse=false;
+   const cam=P.camera();
+   let raf,opened=false,reverse=false,reading=false,foldTime=6;
+   const guide=h('p',{class:'orbit-hint'},'Drag to rotate · Pinch or scroll to zoom');
+   const controls=h('div',{class:'orbit-controls'});
+   const foldSlider=h('input',{type:'range',min:0,max:100,step:1,value:100,'aria-label':'Card opening angle'});
+   const foldControl=h('label',{class:'orbit-fold'},h('span',null,'Open angle'),foldSlider);
+   foldSlider.oninput=()=>{foldTime=Number(foldSlider.value)/100*1.42;drawOrbit()};
+   function orbitVisible(show){controls.classList.toggle('hidden',!show);guide.classList.toggle('hidden',!show);el.classList.toggle('orbit-active',show);foldControl.classList.toggle('hidden',!show||!p.left||!P.isClassic(id))}
+   function setOpen(){opened=true;reverse=false;reading=false;open.textContent='Replay';title.textContent='';orbitVisible(true)}
+   function drawOrbit(){
+     cancelAnimationFrame(raf);if(!opened||reverse||reading)return;
+     if(p.left)frame(c,p,id,P.isClassic(id)?foldTime:6,false,cam);
+     else P.frame3D(c,{front:p.back||p.front,back:p.front},id,6,cam);
+   }
    function play(){
-     cancelAnimationFrame(raf);el.height=1200;opened=true;reverse=false;open.textContent='Replay';title.textContent='';
-     const start=performance.now();
+     cancelAnimationFrame(raf);el.height=1200;P.resetCamera(cam);foldTime=6;foldSlider.value=100;setOpen();
+     const start=performance.now(),duration=P.isClassic(id)?1.45:6;
      function run(now){
-       const t=(now-start)/1000;
-       frame(c,p,id,t);if(t<6)raf=requestAnimationFrame(run)
+       const t=Math.min(duration,(now-start)/1000);
+       if(P.isClassic(id)){foldTime=t;foldSlider.value=Math.round(Math.min(t/1.42,1)*100)}
+       frame(c,p,id,t,false,cam);if(t<duration)raf=requestAnimationFrame(run);else if(!p.left)drawOrbit();
      }
-     if(matchMedia('(prefers-reduced-motion: reduce)').matches&&open.dataset.tried!=='1')frame(c,p,id,6);
+     if(matchMedia('(prefers-reduced-motion: reduce)').matches&&open.dataset.tried!=='1')drawOrbit();
      else raf=requestAnimationFrame(run);
      open.dataset.tried='1'
    }
    const open=btn('Open card',play,'primary');
-   function still(t,back=false){cancelAnimationFrame(raf);el.height=1200;frame(c,p,id,t,back);reverse=back;opened=t>0;open.textContent=opened?'Replay':'Open card'}
-   el.onclick=()=>opened&&!reverse?still(0):play();
-   const read=btn('Read',()=>{cancelAnimationFrame(raf);title.textContent='';opened=true;open.textContent='Replay';el.height=1750;frame(c,{front:p.note},'plain',0)});
-   const box=h('div',{class:'viewer'},h('img',{src:'icons/brand.png',width:42,height:42,alt:'Keepsake'}),title,el,h('div',{class:'btn-row'},open,p.note?read:null,btn('Cover',()=>still(0)),p.back?btn(p.inside?'Back':'Note',()=>still(6,true)):null,
+   function still(t,back=false){cancelAnimationFrame(raf);el.height=1200;P.resetCamera(cam);frame(c,p,id,t,back,cam);reverse=back;reading=false;opened=t>0;open.textContent=opened?'Replay':'Open card';title.textContent=opened?'':'A card for you';orbitVisible(opened&&!reverse)}
+   el.onclick=()=>{if(!opened||reverse||reading)play()};
+   el.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&(!opened||reverse||reading)){e.preventDefault();play()}});
+   const change=P.orbit(el,cam,drawOrbit,{active:()=>opened&&!reverse&&!reading});
+   const rotateLeft=btn('↶',()=>change('ArrowLeft'),'small'),rotateRight=btn('↷',()=>change('ArrowRight'),'small'),zoomOut=btn('−',()=>change('-'),'small'),zoomIn=btn('+',()=>change('+'),'small');
+   for(const [node,label] of [[rotateLeft,'Rotate left'],[rotateRight,'Rotate right'],[zoomOut,'Zoom out'],[zoomIn,'Zoom in']]){node.setAttribute('aria-label',label);node.title=label}
+   controls.append(rotateLeft,rotateRight,zoomOut,zoomIn,btn('Reset view',()=>change('Home'),'small'));
+   const read=btn('Read',()=>{cancelAnimationFrame(raf);title.textContent='';opened=true;reading=true;reverse=false;open.textContent='Replay';orbitVisible(false);el.height=1750;frame(c,{front:p.note},'plain',0)});
+   const box=h('div',{class:'viewer'},h('img',{src:'icons/brand.png',width:42,height:42,alt:'Keepsake'}),title,el,guide,controls,foldControl,h('div',{class:'btn-row viewer-actions'},open,p.note?read:null,btn('Cover',()=>still(0)),p.back?btn(p.inside?'Back':'Note',()=>still(6,true)):null,
      btn(recipient?'Make a card':'Done',()=>{cancelAnimationFrame(raf);box.remove();if(recipient)leave()})));
    document.body.append(box);still(0);open.focus()
+
  }
  function demo(){
    view(KS.build({type:'card',settings:{...KS.DEFAULTS.card,theme:'garden',insideLeft:'art',front:'art',effect:'wings'}}),'wings')

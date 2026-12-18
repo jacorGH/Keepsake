@@ -1,4 +1,4 @@
-Keepsake original paper-cut art (js/paper.js, visual artwork only)
+Keepsake original paper-cut art (js/paper.js, visual artwork only; also art/*.webp and cut paths in js/rich.js)
 CC0 1.0 Universal public domain dedication
 https://creativecommons.org/publicdomain/zero/1.0/
 
@@ -9,3 +9,7 @@ No attribution is required. Personal photos imported by users retain their
 original rights. The Keepsake app icon and name are excluded from this
 artwork dedication. This release includes no downloaded third-party
 illustrations.
+
+The eight vintage-style deluxe Christmas scene illustrations were generated
+for Keepsake and are included under the same CC0 dedication to the extent
+rights can be held. No third-party commercial card art is bundled.

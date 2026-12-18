@@ -1097,10 +1097,12 @@
   $('#openFiles').onclick=KS.workbench.toolsMenu;
   $('#btnFiles').onclick=KS.workbench.projectMenu;
   const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock,saveEditable:(p)=>KS.workbench.exportDesign('card',p)});
-  KS.designer.gallery($('#occasionGallery'),(id)=>newProject('card',id));
   KS.art.hero($('#hero').getContext('2d'));
   $('#start').onclick=()=>$('#occasionTitle').scrollIntoView({behavior:'smooth'});
   $('#demo').onclick=pop.demo;
   $('#send').onclick=pop.send;
-  if(!pop.receive())init();
+  (KS.paper.ready||Promise.resolve()).then(()=>{
+    KS.designer.gallery($('#occasionGallery'),(id)=>newProject('card',id));
+    if(!pop.receive())init();
+  });
 })();

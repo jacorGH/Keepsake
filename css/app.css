@@ -284,3 +284,23 @@ input[type=url], input[type=search] { width: 100%; border: 1.5px solid var(--lin
 @media(max-width:430px){.workspace-nav{gap:7px}.workspace-link{padding:10px 7px;gap:6px}.workspace-icon{width:29px;height:29px;font-size:19px}.workspace-link b{font-size:12px}.workspace-link small{font-size:10px}.workspace-link>span:last-child{display:none}.ed-head{gap:4px;padding-right:5px}.ed-head #btnFiles{width:30px;min-width:30px}.ed-head #btnUndo{width:28px;min-width:28px}.ed-head .btn{padding:8px 9px}.file-tool{align-items:flex-start}.file-tool .btn{font-size:12px;padding:8px 9px}}
 .stencil-name-field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
 .stencil-name-field input{width:100%;border-radius:9px;padding:12px;border:1px solid var(--line);font:inherit;font-size:16px;color:var(--ink);background:var(--paper)}
+
+/* Interactive view: keep the artwork large and controls reachable on mobile. */
+.viewer{justify-content:center;gap:8px;padding:max(12px,env(safe-area-inset-top)) 8px max(12px,env(safe-area-inset-bottom))}
+.viewer>img{flex:none}
+.viewer h2:empty{display:none}
+.viewer canvas{width:min(100%,72dvh,850px);max-height:62dvh;aspect-ratio:1;object-fit:contain;flex:0 1 auto}
+.viewer canvas[height="1750"]{aspect-ratio:1200/1750}
+.viewer canvas.orbit-active,.designer-preview canvas{cursor:grab}
+.viewer canvas.orbit-dragging,.designer-preview canvas.orbit-dragging{cursor:grabbing}
+.orbit-hint{font-size:12px;color:#365758;text-align:center;margin:0;line-height:1.3}
+.orbit-controls{display:flex;justify-content:center;align-items:center;gap:7px;flex-wrap:wrap}
+.orbit-controls.hidden,.orbit-hint.hidden{display:none}
+.orbit-controls .btn{min-width:42px;min-height:38px;padding:8px 12px;background:#ffffffa8;border:1px solid #c7d8d1;color:#244b54}
+.viewer .viewer-actions{flex-wrap:wrap;max-width:100%;margin-top:3px;gap:6px}
+@media(max-height:520px){.viewer{gap:4px}.viewer canvas{max-height:54dvh}.viewer .btn{padding:5px 9px}.orbit-controls .btn{min-height:30px}}
+.designer-orbit{margin:4px 0}
+
+.orbit-fold{display:flex;align-items:center;gap:10px;width:min(260px,90%);font-size:12px;color:#365758;flex:none}
+.orbit-fold.hidden{display:none}
+.orbit-fold input{flex:1;min-width:0;accent-color:#006876}

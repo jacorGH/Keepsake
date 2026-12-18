@@ -102,7 +102,7 @@
  };
  const isClassic=id=>Object.hasOwn(designs,id);
  const layersFor=(id,settings={})=>JSON.parse(JSON.stringify(settings.popupLayers??designs[id]?.layers??[]));
- const leading=id=>({cake:'tier3',balloons:'balloon',present:'gift',valentine:'heart',bouquet:'roses',fir:'tree',snowman:'snow',village:'cottage',nativity:'family',custom:'heart'}[id]);
+ const leading=id=>({cake:'tier3',balloons:'balloon',present:'gift',valentine:'heart',bouquet:'roses',fir:'tree',snowman:'snow',village:'cottage',nativity:'family','village-deluxe':'deluxe-chalet','nativity-deluxe':'deluxe-family',custom:'heart'}[id]);
  // Build a single connected, easy-to-cut contour around a transparent photo.
  const hullCache=new WeakMap();
  function hull(img,hh){
@@ -162,6 +162,21 @@
   for(const s of [-1,1])for(const sy of [-1,1]){
     for(let j=0;j<5;j++){const x=s*(159-j*13),y=sy*(258-j*5);star(c,x,y,3+(j%3)*2,j%2?gold:red)}
   }
+  if(id==='village-deluxe'||id==='nativity-deluxe'){
+   for(const sx of [-1,1])for(const sy of [-1,1]){
+    c.save();c.translate(sx*164,sy*262);c.scale(-sx,-sy);
+    const leaf=id==='nativity-deluxe'?'#65836a':'#285b45';
+    path(c,'M0 0 Q31 30 74 21 M0 0 Q15 37 18 69',null,gold,1.5);
+    for(let j=0;j<4;j++){
+      c.save();c.translate(15+j*13,10+j*4);c.rotate(.3);
+      path(c,'M0 0 Q4 -14 21 -10 Q15 2 0 0Z',leaf);path(c,'M0 0 Q12 5 18 17 Q2 13 0 0Z','#81956b');c.restore();
+      c.save();c.translate(6+j*4,14+j*13);c.rotate(1.0);path(c,'M0 0 Q5 -13 19 -10 Q14 3 0 0Z',leaf);c.restore();
+    }
+    if(id==='village-deluxe'){for(const [x,y] of [[2,5],[13,2],[10,13]])oval(c,x,y,4.5,4.5,'#aa3942')}
+    else star(c,7,6,12,'#bf9954');
+    c.restore()
+   }
+  }
   if(!inside){
    if(id==='cake'){drawPiece(c,'tier1',-103,-114,206);drawPiece(c,'tier2',-82,-161,164);drawPiece(c,'tier3',-60,-225,120)}
    else if(id==='nativity'){drawPiece(c,'stable',-84,-260,168);drawPiece(c,'family',-65,-181,130)}
@@ -190,7 +205,8 @@
   if(light){c.globalCompositeOperation='source-atop';c.fillStyle='rgba(23,48,52,'+light+')';c.fillRect(0,0,text.width,text.height)}
   c.restore()
  }
- function frame(c,p,id,t){
+ function frame(c,p,id,t,cam){
+  if(P.frame3D)return P.frame3D(c,p,id,t,cam);
   const W=c.canvas.width,H=c.canvas.height,h=p.front.height/p.front.width;
   const q=clamp(t/1.4),e=q*q*(3-2*q),angle=e*2.53,co=Math.cos(angle),si=Math.sin(angle);
   const k=e,sc=Math.min(W*(.53-.09*k),H*(.76-.04*k)/h);
