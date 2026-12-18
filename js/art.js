@@ -35,6 +35,7 @@ function butterfly(c,i,flap){
  oval(c,0,4,4,23,'#342137');oval(c,0,-16,4,4,'#342137')
 }
 function motif(c,id,x,y,size,angle=0,i=0,flap=1){
+ if(KS.paper?.isClassic(id)){KS.paper.motif(c,id,x,y,size);return;}
  c.save();c.translate(x,y);c.rotate(angle);c.scale(size/190,size/190);
  if(id==='wings') butterfly(c,i,flap);
  if(id==='lights'){
@@ -79,6 +80,7 @@ function bloom(c,x,y,r,f){
 }
 KS.art={motif,star,names:{wings:'Butterflies',lights:'Lightning bugs',book:'Storybook',love:'Hearts',plain:'Simple fold'},
 cover(c,w,h,id){
+ if(KS.paper?.isClassic(id)){KS.paper.decor(c,w,h,id);return;}
  c.save();c.scale(w/400,h/600);c.strokeStyle='#c89551';c.lineWidth=1.4;c.strokeRect(-181,-281,362,562);
  for(const s of [-1,1]){
  sprig(c,s*108,-53,s*.65,.97);sprig(c,s*125,270,-s*.7,.7);

@@ -214,3 +214,50 @@ input[type=url], input[type=search] { width: 100%; border: 1.5px solid var(--lin
 .viewer .btn{font-size:14px;padding:10px 12px}
 @media(max-width:420px){.viewer .btn{font-size:13px;padding:10px 9px}.viewer .btn-row{gap:5px}}
 @media(max-width:360px){.brand{gap:4px}.brand h1{font-size:22px}.home-head .btn{padding:9px 11px}}@media(max-height:520px){.viewer>img{display:none}}
+
+/* Occasion gallery and paper designer */
+.occasion-tabs{display:flex;gap:7px;overflow-x:auto;padding:1px 0 12px;scrollbar-width:none}
+.occasion-tabs::-webkit-scrollbar{display:none}
+.occasion-tabs .btn{flex:none;padding:9px 13px;font-weight:650}
+.occasion-tabs .on{background:var(--accent);color:white;border-color:var(--accent)}
+.occasion-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.occasion-card{padding:0;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;text-align:left;box-shadow:0 3px 10px #183d4a0a}
+.occasion-card:hover{border-color:var(--accent)}
+.occasion-art{background:radial-gradient(ellipse at center,#fffdf5,#dbeae6);aspect-ratio:1.24;display:flex;align-items:center;justify-content:center}
+.occasion-art[data-occasion="Birthday"]{background:radial-gradient(ellipse at center,#fffbee,#dbece7)}
+.occasion-art[data-occasion="Valentine’s Day"]{background:radial-gradient(ellipse at center,#fff7ed,#efdbd0)}
+.occasion-art[data-occasion="Christmas"]{background:radial-gradient(ellipse at center,#fbf6e4,#dce8dc)}
+.occasion-art canvas{width:100%;height:100%;object-fit:contain;display:block}
+.occasion-caption{padding:11px 13px 12px;display:flex;flex-direction:column;gap:3px}
+.occasion-caption strong{font-size:15px;line-height:1.25;color:var(--ink)}
+.occasion-caption span{font-size:12px;color:var(--muted)}
+.occasion-create{background:#eaf1ec;border-radius:16px;padding:16px;display:flex;flex-direction:column;justify-content:center}
+.occasion-create h3{font-size:17px;margin:0}.occasion-create p{font-size:14px;color:var(--muted)}
+.popup-actions{position:sticky;top:-11px;padding:9px 0;background:#fff;z-index:2;margin:0 0 3px}
+.panel-label{margin:8px 0 6px;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.designer-sheet{max-width:700px}
+.designer-preview{border-radius:14px;background:radial-gradient(#fff7df,#dceae3);overflow:hidden}
+.designer-preview canvas{display:block;width:100%;height:min(35vh,330px);object-fit:contain}
+.designer-group{margin:13px 0}
+.designer-group>label{display:block;font-weight:650;font-size:13px;color:var(--muted);margin-bottom:5px}
+.designer-add{display:flex;gap:6px;margin:5px 0}
+.designer-add select{min-width:0;flex:1;width:100%;border:1px solid var(--line);border-radius:9px;background:var(--paper);padding:8px;color:var(--ink);font-size:14px}
+.designer-add .btn{flex:none}
+.designer-sheet h4{font-size:15px;margin:14px 0 6px}
+.layer-list{max-height:220px;overflow:auto;display:grid;gap:5px}
+.layer-row{width:100%;padding:4px 9px;display:flex;align-items:center;gap:9px;background:#f8faf7;border:1px solid var(--line);border-radius:9px;text-align:left}
+.layer-row.on{border-color:var(--accent);background:var(--accent-soft)}
+.layer-row canvas{width:40px;height:40px;object-fit:contain}
+.layer-row span{flex:1;font-weight:600;font-size:13px}
+.layer-row small{color:var(--muted)}
+.layer-controls{margin:10px 0;display:flex;flex-direction:column;gap:6px}
+.layer-range{display:flex;flex-direction:column;font-size:13px;color:var(--muted)}
+.layer-range>span{display:flex;justify-content:space-between}
+.layer-range input{width:100%;accent-color:var(--accent);margin:3px 0}
+.kit-pages{display:flex;gap:9px;overflow-x:auto;background:var(--stage);border-radius:10px;padding:8px;scroll-snap-type:x mandatory}
+.kit-pages figure{margin:0;flex:0 0 min(78%,330px);scroll-snap-align:center}
+.kit-pages canvas{width:100%;height:auto;background:#fff;box-shadow:0 4px 10px #183d4a16}
+.kit-pages figcaption{text-align:center;font-size:12px;color:var(--muted)}
+@media(max-width:640px){.occasion-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.occasion-caption{padding:9px 10px 10px}.occasion-caption strong{font-size:14px}.occasion-art{aspect-ratio:1.2}.occasion-create{font-size:13px}.occasion-create h3{font-size:15px}.occasion-create .btn{padding-inline:8px;font-size:12px}.designer-add .btn{font-size:12px;padding:8px 10px}}
+@media(max-width:430px){.occasion-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}.occasion-tabs .btn{text-align:center}.occasion-tabs .btn:nth-child(3){grid-column:1}}
+.layer-range select{padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--paper);margin:4px 0}

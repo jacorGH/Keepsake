@@ -224,7 +224,9 @@
     ctx.translate((el.x + el.w / 2) * s, (el.y + el.h / 2) * s);
     if (el.rot) ctx.rotate((el.rot * Math.PI) / 180);
     const w = el.w * s, h = el.h * s;
-    if(el.type==='insideArt'){
+    if(el.type==='insideArt'&&KS.paper?.isClassic(el.effect)){
+      KS.paper.decor(ctx,w,h,el.effect,true);
+    }else if(el.type==='insideArt'){
       KS.art.motif(ctx,el.effect==='plain'?'love':el.effect,0,0,w*.64,-.09);
       for(const sign of [-1,1]){
         KS.art.star(ctx,sign*w*.22,sign*h*.19,w*.034);

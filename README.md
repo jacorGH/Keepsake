@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 3.0 · Always distribute this project as `keepsake.zip`.
+Release 4.0 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons and js directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -48,3 +48,11 @@ manifest.webmanifest  icons/   PWA install
 
 **Adding a theme:** add an entry to `KS.THEMES` in `js/templates.js`.
 **Adding a collage layout:** add `{ id, p: [[x, y, w, h], ...] }` to `KS.LAYOUTS`, with values from 0 to 1 for a portrait page. Landscape is generated automatically.
+
+## Traditional paper pop-ups and custom designer (4.0)
+- Browse Birthday, Valentine’s Day, Christmas, or Custom. The original art includes birthday cake, balloons & gifts, birthday present, folded hearts, roses, Christmas tree, winter wonderland, Christmas village and a Christian nativity scene.
+- Tap a card to create an editable project. **Pop-up → Preview** displays the hinged card and stationary paper layers. **Read** shows your message at full size.
+- **Pop-up → Designer** opens the layer editor. Choose a base and Load base (replaces the draft layers), add artwork or select/upload a photo, select a layer, adjust width, horizontal position, depth along the fold and mount depth, and move layers behind or in front of each other. Up to six layers. **Use this pop-up** saves the design. The editor preserves your existing card message; use Design for the paper/color theme.
+- The app stores images on the device. Photo pop-ups can be shared as animated GIFs. Short photo-free cards, including custom designs using the included shapes, can use interactive links once hosted. Links are not private storage.
+- **Paper kit** for traditional cards creates a Letter/A4 multipage PDF with a 1-inch scale check, numbered artwork outlines, separate reverse-fold box strips sized for the card, and assembly directions. Outline-only mode is available. Print the actual card separately. Use cardstock; test each strip and cutout in the folded card before gluing. Custom placement is an approximation: the digital preview does not verify physical collisions or simulate the exact movement of every handmade mount. Photos can use a rectangular, oval or simplified single-piece subject outline from a transparent PNG. Custom image sharing follows the same GIF-only policy as regular photo cards.
+- Original reusable paper illustrations are bundled and dedicated under CC0 1.0 (LICENSE-ART.txt). No external artwork downloads are required.

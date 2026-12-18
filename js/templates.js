@@ -27,6 +27,7 @@
   KS.FONTS = ['Playfair Display', 'Lora', 'Montserrat', 'Pacifico', 'Dancing Script', 'Caveat', 'Bebas Neue', 'Georgia', 'Helvetica'];
 
   KS.THEMES = {
+    nativity: {label:'Holy Night',bg:'#eaf0f0',panel:'#f6f0df',ink:'#153a51',accent:'#c08f36',title:{font:'Georgia',italic:true},body:{font:'Georgia'},sample:{title:'O Holy Night',sub:'Peace on earth',msg:'May the peace of Christ fill your heart and home.',back:'Made with love',quote:'Glory to God in the highest',collage:'Christmas',pc:'Merry Christmas'}},
     garden:{label:'Garden',bg:'#fff9ed',panel:'#fffaf1',ink:'#492958',accent:'#b3678e',title:{font:'Georgia',weight:400,italic:true},body:{font:'Georgia'},sample:{title:'Just for you',sub:'With love',msg:'You make the world a little brighter. I’m so glad you’re in mine.',back:'Made with love',quote:'With love',pc:'Thinking of you',collage:'Together'}},
     classic: {
       label: 'Classic', bg: '#ffffff', panel: '#ffffff', ink: '#26221f', accent: '#a08155',
@@ -381,6 +382,7 @@
         return n;
       });
     });
+    b.paper = KS.paper?.isClassic(pr.settings.effect) ? KS.paper.layersFor(pr.settings.effect,pr.settings) : null;
     b.byKey = Object.fromEntries(b.surfaces.map((s) => [s.key, s]));
     return b;
   };

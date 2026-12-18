@@ -74,9 +74,17 @@
   async function newProject(type,pop=false) {
     const n = (await KS.db.all('projects')).filter((p) => p.type === type).length + 1;
     const p = { id: 'j' + Date.now().toString(36), name: KS.TYPES[type].label + ' ' + n, type, settings: Object.assign({}, KS.DEFAULTS[type]), content: {}, updated: Date.now(), thumb: null };
-    if(pop)Object.assign(p.settings,{theme:'garden',insideLeft:'art',effect:'wings',front:'art'});
+    if(pop){
+      const id=pop===true?'wings':pop,d=KS.paper.designs[id];
+      Object.assign(p.settings,{theme:d?.theme||'garden',insideLeft:'art',effect:id,front:'art'});
+      if(d){
+        p.name=d.name+' '+n;
+        p.content={'front-title':{text:d.title},'front-sub':{text:d.sub},'inside-msg':{text:d.msg}};
+      }
+    }
     await KS.db.put('projects', p);
     openProject(p);
+    if(pop==='custom')KS.designer.edit({S,openModal,closeModal,pushHistory,changed,toast});
   }
   async function duplicate(p) {
     const c = JSON.parse(JSON.stringify(p));
@@ -1083,8 +1091,9 @@
     showHome();
   }
   const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock});
+  KS.designer.gallery($('#occasionGallery'),(id)=>newProject('card',id));
   KS.art.hero($('#hero').getContext('2d'));
-  $('#start').onclick=()=>newProject('card',true);
+  $('#start').onclick=()=>$('#occasionTitle').scrollIntoView({behavior:'smooth'});
   $('#demo').onclick=pop.demo;
   $('#send').onclick=pop.send;
   if(!pop.receive())init();

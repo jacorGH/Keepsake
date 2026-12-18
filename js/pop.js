@@ -1,5 +1,6 @@
 KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
- const {names,motif,star}=KS.art;
+ const {motif,star}=KS.art;
+ const P=KS.paper,names={...KS.art.names,...Object.fromEntries(Object.entries(P.designs).map(([k,d])=>[k,d.name]))};
  const effect=()=>S.project.settings.effect||'wings';
  const canvas=(width,height)=>h('canvas',{width,height});
  const heading=(title,exit=closeModal)=>h('div',{class:'sheet-head'},h('h3',null,title),btn('Close',exit,'small'));
@@ -7,21 +8,25 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
  const clamp=x=>Math.max(0,Math.min(1,x));
  const pause=()=>new Promise(r=>setTimeout(r,0));
  function panel(){
-   const choices=h('div',{class:'effects'});
+   const classic=S.project.type==='card';
+   const choices=h('div',{class:'effects'}),designs=h('div',{class:'effects'});
    for(const [key,label] of Object.entries(names)){
+     const traditional=P.isClassic(key);if(traditional&&!classic)continue;
      const icon=canvas(180,110),c=icon.getContext('2d');
-     if(key==='plain'){c.fillStyle='#8361ac';c.font='60px Georgia';c.fillText('◇',64,73)}
-     else motif(c,key,90,59,117);
-     choices.append(h('button',{class:key===effect()?'on':'','aria-pressed':String(key===effect()),onclick:()=>{
-       pushHistory();S.project.settings.effect=key;changed(true)
+     if(key==='plain'){c.fillStyle='#267480';c.font='60px Georgia';c.fillText('◇',64,73)}
+     else motif(c,key,90,59,106);
+     (traditional?designs:choices).append(h('button',{class:key===effect()?'on':'','aria-pressed':String(key===effect()),onclick:()=>{
+       pushHistory();S.project.settings.effect=key;delete S.project.settings.popupLayers;changed(true)
      }},icon,label))
    }
-   return h('div',null,choices,h('div',{class:'btn-row'},btn('▷ Preview',()=>view(S.built,effect()),'primary'),btn('Paper kit',kit)),
-   hint('Tap text on the card to write your message. Choose Illustrated in Design for a matching cover.'))
+   const actions=h('div',{class:'btn-row popup-actions'},btn('▷ Preview',()=>view(S.built,effect()),'primary'),btn('Paper kit',kit),classic?btn('Designer',()=>KS.designer.edit({S,openModal,closeModal,pushHistory,changed,toast})):null);
+   return h('div',null,actions,classic?h('h4',{class:'panel-label'},'Traditional paper pop-ups'):null,classic?designs:null,h('h4',{class:'panel-label'},'Animated effects'),choices,
+   hint('Choose an effect, design your own layers, or tap text on the card to edit your message.'))
  }
  // Only visible text and layout settings travel in a link. No database or photo references.
  function payload(){
    const {type,settings,content,extras}=S.project;
+   if(settings.popupLayers?.some(l=>l.piece==='photo'))return null;
    const data={type,settings:{...settings,effect:effect()},content:{},extras:{}};
    for(const sf of S.built.surfaces){
      for(const e of sf.elements){
@@ -58,6 +63,12 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
    });
    const s=p.settings;
    if(!['flat','card'].includes(p.type)||!Object.hasOwn(names,s.effect)||!Object.hasOwn(KS.THEMES,s.theme))throw Error();
+   if(s.popupLayers!=null){
+      if(!P.isClassic(s.effect)||!Array.isArray(s.popupLayers)||!s.popupLayers.length||s.popupLayers.length>6)throw Error();
+      for(const l of s.popupLayers){
+       if(!Object.hasOwn(P.art,l.piece)||l.photoId||!Number.isFinite(l.x)||l.x<-.35||l.x>.55||!Number.isFinite(l.y)||l.y<-.20||l.y>.88||!Number.isFinite(l.size)||l.size<.2||l.size>1||!Number.isFinite(l.depth)||l.depth<.08||l.depth>.34)throw Error()
+      }
+   }
    for(const list of Object.values(p.extras)){
      if(!Array.isArray(list)||list.some(e=>e.type!=='text'||[e.fx,e.fy,e.fw,e.fh,e.rot||0].some(n=>!Number.isFinite(n)||Math.abs(n)>1000)))throw Error()
    }
@@ -98,10 +109,20 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
      out.note=canvas(Math.floor(src.width/2),src.height);
      out.note.getContext('2d').drawImage(src,-out.note.width,0)
    }
+   if(b.paper&&out.inside){
+     const customPhotos=new Map();
+     for(const l of b.paper)if(l.photoId&&!customPhotos.has(l.photoId)){
+       const img=await KS.photos.loadScaled(l.photoId,'none',1500);
+       if(!img)throw Error('A pop-up image is missing. Replace it in Designer.');
+       customPhotos.set(l.photoId,img)
+     }
+     P.split(out);out.paperTextures=P.prepare(b.paper,customPhotos);
+   }
    return out
  }
  // Perspective projection around the spine. The two halves of the inner spread meet at x=0.
  function frame(c,p,id,t,back=false){
+   if(!back&&P.isClassic(id)&&p.left&&p.paperTextures){P.frame(c,p,id,t);return}
    const W=c.canvas.width,H=c.canvas.height,ar=p.front.width/p.front.height;
    const u=clamp(t/.95),q=u*u*(3-2*u),a=q*Math.PI,cos=Math.cos(a),sin=Math.sin(a);
    const wide=!!p.inside&&!back;
@@ -195,7 +216,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
      status.textContent='Creating GIF · '+Math.round(f/60*100)+'%';
      await pause();
      if(f===60&&p.note)frame(c,{front:p.note},'plain',0);else frame(c,p,id,f/10);
-     c.globalCompositeOperation='destination-over';c.fillStyle='#efe3ff';c.fillRect(0,0,n,n);c.globalCompositeOperation='source-over';
+     c.globalCompositeOperation='destination-over';c.fillStyle='#e9f1ed';c.fillRect(0,0,n,n);c.globalCompositeOperation='source-over';
      const pix=c.getImageData(0,0,n,n).data;
      put(33,249,4,4,...word(f===60?400:f===59?120:f===0?130:10),0,0,44,0,0,0,0,...word(n),...word(n),0,8);
      let dict=new Map(),next=258,bits=9,buf=0,count=0,block=[],prefix=-1;
@@ -249,10 +270,11 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed})=>{
    links.append(h('h3',null,'Interactive link'),row,hint('Anyone with the link can open all sides of this card. Your words are encoded in the link. Some carriers split long texts.'))
  }
  function kit(){
+   if(P.isClassic(effect())&&S.project.type==='card')return KS.designer.kit({S,openModal,closeModal,share,toast});
    let id=effect()==='plain'?'wings':effect();
    const preview=canvas(1700,2200),c=preview.getContext('2d');
    preview.style.cssText='display:block;width:100%;max-height:47dvh;object-fit:contain;background:#eeeaf3';
-   const options=h('select',{'aria-label':'Cutout design',onchange:e=>{id=e.target.value;draw()}},Object.entries(names).filter(([key])=>key!=='plain').map(([key,name])=>h('option',{value:key,selected:key===id},name)));
+   const options=h('select',{'aria-label':'Cutout design',onchange:e=>{id=e.target.value;draw()}},Object.entries(KS.art.names).filter(([key])=>key!=='plain').map(([key,name])=>h('option',{value:key,selected:key===id},name)));
    const outline=h('input',{type:'checkbox',onchange:draw});
    function draw(){
      c.setTransform(2,0,0,2,0,0);c.fillStyle='white';c.fillRect(0,0,850,1100);
