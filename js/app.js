@@ -1095,6 +1095,8 @@
   KS.workbench=KS.workbenchInit({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,openProject,pushHistory,changed});
   $('#openStencils').onclick=KS.workbench.stencils;
   $('#openFiles').onclick=KS.workbench.toolsMenu;
+  $('#openPrompt').onclick=()=>KS.workbench.promptStudio();
+  $('#openSources').onclick=()=>KS.workbench.freeSources();
   $('#btnFiles').onclick=KS.workbench.projectMenu;
   const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock,saveEditable:(p)=>KS.workbench.exportDesign('card',p)});
   KS.art.hero($('#hero').getContext('2d'));

@@ -53,6 +53,23 @@
   orbitBar.children[0].setAttribute('aria-label','Zoom out');orbitBar.children[1].setAttribute('aria-label','Zoom in');
   const previewBtn=btn('Show closed card',()=>{open=!open;previewBtn.textContent=open?'Show closed card':'Show open card';renderPreview()},'small');
   const add=(l)=>{if(draft.length>=6){toast('Use up to 6 layers in one card.');return}draft.push(l);selected=draft.length-1;refresh()};
+  const returnToDesigner=()=>{openModal(body);refresh()};
+  function importArtwork(layout=1,back=returnToDesigner,suggestions=null){
+    KS.studio.importer({openModal,close:back,toast,layout,suggestions,designer:true,capacity:6-draft.length,onImport:async({name,layers,meta,action})=>{
+      if(action==='add'&&layers.length+draft.length>6)throw Error('You can use up to six layers.');
+      for(const m of meta){photoPick.append(el('option',{value:m.id},m.name||'Imported cutout'));await load(m.id)}
+      const first=action==='replace'?0:draft.length;
+      draft=action==='replace'?layers:[...draft,...layers];selected=first;tex.clear();
+      if(standalone&&!nameField.value.trim())nameField.value=name;
+      returnToDesigner()
+    }})
+  }
+  function promptStudio(back=returnToDesigner){
+    KS.studio.prompt({openModal,close:back,toast,importAction:importArtwork})
+  }
+  function freeSources(){
+    KS.studio.resources({openModal,close:returnToDesigner,importAction:importArtwork,promptAction:promptStudio})
+  }
   const defaultLayer=()=>({x:.16,y:.50,size:.65,depth:.18});
   const choose=btn('Add artwork',()=>add({piece:piecePick.value,...defaultLayer()}),'small');
   async function addPhoto(id){
@@ -72,7 +89,7 @@
     draft.forEach((l,i)=>{
       const sw=canvas(90,90),c=sw.getContext('2d'),a=P.art[l.piece],img=imgs.get(l.photoId),r=l.piece==='drawn'?l.ratio:a?a.h/a.w:img?clamp(img.height/img.width,.4,1.65):1,w=Math.min(76,76/r);
       P.drawPiece(c,l.piece,(90-w)/2,(90-w*r)/2,w,{image:img,shape:l.shape,layer:l});
-      list.append(el('button',{class:'layer-row'+(i===selected?' on':''),'aria-pressed':i===selected,onclick:()=>{selected=i;refresh()}},sw,el('span',{},(i+1)+'. '+(a?.title||(l.piece==='drawn'?l.label||'Drawn shape':'Personal photo'))),el('small',{},i===0?'Back':i===draft.length-1?'Front':'')))
+      list.append(el('button',{class:'layer-row'+(i===selected?' on':''),'aria-pressed':i===selected,onclick:()=>{selected=i;refresh()}},sw,el('span',{},(i+1)+'. '+(a?.title||(l.piece==='drawn'?l.label||'Drawn shape':KS.photos.meta.get(l.photoId)?.name||'Personal photo'))),el('small',{},i===0?'Back':i===draft.length-1?'Front':'')))
     });
     if(draft[selected]){
       const move=dir=>{const j=selected+dir;if(j<0||j>=draft.length)return;[draft[j],draft[selected]]=[draft[selected],draft[j]];selected=j;refresh()};
@@ -152,7 +169,7 @@
   body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),previewWrap,el('p',{class:'orbit-hint'},'Drag to turn the preview · Pinch to zoom'),orbitBar,el('div',{class:'btn-row'},previewBtn,count),
    el('div',{class:'designer-group'},el('label',{},'Start from a base design'),el('div',{class:'designer-add'},basePick,btn('Load base',()=>{base=basePick.value;draft=P.layersFor(base);selected=0;paper=P.sample(base);refresh()},'small'))),
    el('div',{class:'designer-group'},el('label',{},'My stencil library'),el('div',{class:'designer-add'},stencilPick,btn('Load',()=>loadStencil(false),'small'),btn('Add layers',()=>loadStencil(true),'small'))),
-   el('div',{class:'designer-group'},el('label',{},'Add a layer'),el('div',{class:'designer-add'},piecePick,choose),el('div',{class:'designer-add'},photoPick,btn('Add photo',async()=>{if(photoPick.value)await addPhoto(photoPick.value)},'small'),btn('Upload',()=>file.click(),'small')),file,el('div',{class:'btn-row'},drawToggle),drawBox),
+   el('div',{class:'designer-group'},el('label',{},'Add a layer'),el('div',{class:'designer-add'},piecePick,choose),el('div',{class:'designer-add'},photoPick,btn('Add photo',async()=>{if(photoPick.value)await addPhoto(photoPick.value)},'small'),btn('Upload',()=>file.click(),'small')),file,el('div',{class:'btn-row'},drawToggle,btn('Import artwork / sheet',()=>importArtwork(),'small')),el('div',{class:'btn-row'},btn('AI Prompt Studio',()=>promptStudio(),'small'),btn('Free stencil sources',freeSources,'small')),drawBox),
    el('h4',{},'Layers · back to front'),list,controls,standalone?null:apply,saveWrap,saveLibrary,
    hint('The layout is a digital preview. For paper, fit each piece inside the closed card and attach it to a separate folding mount. Choose rectangle, oval or a simple subject outline for a transparent PNG.'));
   openModal(body);Promise.all(draft.filter(l=>l.photoId).map(l=>load(l.photoId))).then(()=>{tex.clear();refresh()}).catch(e=>toast(e.message));refresh()
@@ -213,7 +230,7 @@
     const ah=aw*ratio,depth=clamp(l.depth*front.w*100,36,Math.min(105,(W-2*m-16)/4)), stripW=depth*4,sh=60;
     const rowH=ah+sh+92;
     if(!a||y+rowH>H-90)next();
-    label(a,(i+1)+'. '+(art?.title||'Personal photo'),m,y+18,19);
+    label(a,(i+1)+'. '+(art?.title||(l.piece==='drawn'?l.label||'Drawn shape':KS.photos.meta.get(l.photoId)?.name||'Personal photo')),m,y+18,19);
     label(a,'Artwork '+(aw/100).toFixed(2)+' in wide',m,y+41,15);
     const x=m+(W-2*m-aw)/2;
     P.drawPiece(a,l.piece,x,y+51,aw,{image:img,shape:l.shape,outline:outline.checked,cut:true,layer:l});

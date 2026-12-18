@@ -61,6 +61,18 @@ KS.workbenchInit=({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,ope
     count,hint('Backups are manual and stored wherever you save them. They do not sync between devices automatically.')));
   try{const [a,b,c]=await Promise.all([KS.db.all('projects'),KS.db.all('stencils'),KS.db.all('meta')]);count.textContent=a.length+' projects · '+b.length+' stencils · '+c.length+' photos'}catch(e){count.textContent=e.message}
  }
+ function importArtwork(layout=1,back=stencils,suggestions=null){
+  KS.studio.importer({openModal,close:back,toast,layout,suggestions,onImport:async({name,layers})=>{
+    const st={id:Q.uid('s'),name,base:'custom',layers,updated:Date.now()};
+    await KS.db.put('stencils',st);await refresh();detail(st)
+  }})
+ }
+ function promptStudio(back=closeModal){
+  KS.studio.prompt({openModal,close:back,toast,importAction:importArtwork})
+ }
+ function freeSources(back=closeModal){
+  KS.studio.resources({openModal,close:back,importAction:importArtwork,promptAction:promptStudio})
+ }
  function stencilProject(st){
   const d=P.designs[st.base]||P.designs.custom;
   return {id:Q.uid('j'),name:st.name,stencilName:st.name,type:'card',settings:{...KS.DEFAULTS.card,theme:d.theme,front:'art',insideLeft:'art',effect:st.base,popupLayers:Q.clone(st.layers)},content:{'front-title':{text:d.title},'front-sub':{text:d.sub},'inside-msg':{text:d.msg}},extras:{},print:{},updated:Date.now(),thumb:null}
@@ -89,14 +101,20 @@ KS.workbenchInit=({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,ope
    try{const all=await KS.db.all('stencils');node.textContent=all.length?(all.length+' saved'):'Make your first';}catch{node.textContent='Library'}
  }
  async function stencils(){
-  const list=h('div',{class:'stencil-list'},hint('Loading…'));
-  makeSheet('My stencil library',h('div',null,h('div',{class:'btn-row'},btn('＋ New stencil',()=>editor(),'primary'),btn('Import stencil',pickFile)),hint('Create reusable paper cutout sets, then use them in any folded card.'),list));
+  const list=h('div',{class:'stencil-list'},hint('Loading…')),query=h('input',{type:'search',placeholder:'Search saved stencils',maxlength:100,'aria-label':'Search saved stencils'}),layers=h('select',{'aria-label':'Stencil layer count'},h('option',{value:'all'},'Any layer count'),...[1,2,3,4,5,6].map(n=>h('option',{value:String(n)},n+' layer'+(n===1?'':'s'))),),state=h('p',{class:'hint','aria-live':'polite'});
+  layers.value='all';
+  makeSheet('My stencil library',h('div',null,h('div',{class:'btn-row'},btn('＋ New stencil',()=>editor(),'primary'),btn('Import stencil',pickFile)),h('div',{class:'btn-row stencil-discover'},btn('Import artwork',()=>importArtwork(1,stencils),'small'),btn('AI Prompt Studio',()=>promptStudio(stencils),'small'),btn('Free sources',()=>freeSources(stencils),'small')),hint('Create reusable paper cutout sets, then use them in any folded card.'),h('div',{class:'stencil-filters'},query,layers),state,list));
   try{
    const rows=(await KS.db.all('stencils')).sort((a,b)=>b.updated-a.updated);
-   list.replaceChildren();
-   if(!rows.length)list.append(h('div',{class:'stencil-empty'},h('b',null,'Your library is ready'),hint('Start with a free paper design, upload an image, or draw an outline.')));
-   for(const st of rows)list.append(h('button',{class:'stencil-card',onclick:()=>detail(st)},
+   function show(){
+    const q=query.value.trim().toLowerCase(),visible=rows.filter(st=>(layers.value==='all'||st.layers.length===Number(layers.value))&&(!q||[st.name,P.designs[st.base]?.name,...st.layers.map(l=>l.label||P.art[l.piece]?.title||KS.photos.meta.get(l.photoId)?.name||'')].join(' ').toLowerCase().includes(q)));
+    list.replaceChildren();state.textContent=rows.length?visible.length+' of '+rows.length+' saved stencils':'';
+    if(!rows.length)list.append(h('div',{class:'stencil-empty'},h('b',null,'Your library is ready'),hint('Start with a free paper design, upload an image, or draw an outline.')));
+    else if(!visible.length)list.append(h('div',{class:'stencil-empty'},h('b',null,'No matching stencils'),btn('Clear filters',()=>{query.value='';layers.value='all';show()},'small')));
+    for(const st of visible)list.append(h('button',{class:'stencil-card',onclick:()=>detail(st)},
      h('span',{class:'stencil-thumb'},thumbnail(st)),h('span',{class:'stencil-info'},h('b',null,st.name),h('small',null,st.layers.length+' layer'+(st.layers.length===1?'':'s')+' · '+P.designs[st.base].name)),h('span',{class:'stencil-chev','aria-hidden':'true'},'›')))
+   }
+   query.oninput=show;layers.onchange=show;show()
   }catch(e){list.replaceChildren(hint(e.message))}
  }
  async function detail(st){
@@ -122,5 +140,5 @@ KS.workbenchInit=({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,ope
   if(!S.project)return;
   makeSheet('Design files',h('div',null,btn('Share editable design',()=>exportDesign('card',S.project,projectMenu),'primary wide'),btn('Create full backup',()=>exportDesign('backup',null,projectMenu),'wide'),btn('Import Keepsake file',pickFile,'wide'),hint('Editable files include text, artwork and source photos, ready for another Keepsake user to open.')))
  }
- return {exportDesign,toolsMenu,pickFile,stencils,detail,editor,refresh,projectMenu,saveStencilCopy};
+ return {exportDesign,toolsMenu,pickFile,stencils,detail,editor,refresh,projectMenu,saveStencilCopy,promptStudio,freeSources,importArtwork};
 };

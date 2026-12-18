@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 6.0 · Always distribute this project as `keepsake.zip`.
+Release 7.1 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -75,3 +75,24 @@ manifest.webmanifest  icons/   PWA install
 - Wider artwork can fill more of the digital card. The printable kit caps cutouts to the available folded-card width and height, so some oversized digital pieces are reduced for printing. Dry-fit each mount and piece before gluing; paper kits are not mechanically verified prototypes.
 - The interactive share link carries the viewable card design; the recipient can freely orbit it. Animated GIFs remain fixed movies. Existing projects, basic templates, custom photos, stencils, imports, exports and backup remain compatible.
 - The app icon/name and output archive name remain unchanged.
+
+## Release 7.0 — AI Prompt Studio and free stencil sources
+
+- Open **AI Prompt Studio** from the home screen, My stencils, or Pop-up designer. Pick an occasion, scene, art style, palette, colored art / black-and-white outlines / silhouettes, cutting difficulty, and one to six cutouts. Edit each subject and choose a contact sheet or individual images. Copy the generated text, download it as a TXT, or open your preferred image generator in a separate tab. The last prompt setup is remembered locally; download it to keep a separate copy. Keepsake does not call an AI API or generate the image itself.
+- **Free stencils** lists verified starting points for public-domain and openly licensed artwork, plus free personal crafting templates. Read each site's terms and the individual asset's license before redistribution. No third-party site content is bundled or fetched automatically.
+- **Import artwork or sheet** supports individual PNG, JPEG, WebP, SVG and browser-readable images. It cuts a sheet into equal cells (1, 2×1, 3×1, 2×2, 3×2 with five or six cutouts). Choose the layout you prompted for. Each subject must be fully inside its own cell. Optional gutter alignment can find clear separation near the expected lines; disable it for an exact grid. Preview, name and select the individual cutouts before saving. A background-removal option can remove a plain, edge-connected opaque background; it is not AI subject segmentation. Keep transparent backgrounds for best results.
+- Import from the home library to create a reusable stencil with individually editable layers, or import directly into the designer to add or replace layers (up to six total). Imported artwork is saved as local raster photos; the original stencil export and full backup include those photos. Printable outlines use the existing simplified subject boundary and separate folding mounts. Arbitrary PDF popup mechanisms and editable SVG paths are not imported by this tool.
+- The prompt builder, external link directory and importer are all static, local, and work without a paid service; visiting an external site or generating an image there requires internet and is subject to that service's terms/costs.
+
+### Free resources
+- Openclipart ([CC0 information](https://openclipart.org/share)): public-domain clip art.
+- [SVG Repo](https://www.svgrepo.com/page/licensing): vectors under varying licenses; inspect each item.
+- [Wikimedia Commons](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia): freely licensed and public-domain artwork; attribution or share-alike may apply.
+- [Canon Creative Park](https://creativepark.canon/en/special/popupcards/index.html), [Peter Dahmen](https://peterdahmen.de/en/category/tutorials/) and [Robert Sabuda](https://www.robertsabuda.com/): printable projects and folding instructions. Follow source-specific terms; commercial reuse and redistribution may be restricted.
+
+## Release 7.1 — Artwork search & filters
+- Home quick links open Openclipart, SVG Repo, and Openverse directly. Free stencil sources includes Public Domain Vectors in addition to the existing sources.
+- Type a subject or tap a quick category. Pick an art style, license category and format. The directory is filtered by source-level metadata, and supported sites receive the subject/style search terms. Openclipart and SVG Repo have direct search links, including native SVG Repo outline/monocolor/multicolor paths. External results open on their own sites; Keepsake does not scrape or cache third-party results. Check the individual item's license and format.
+- My stencils can search the saved stencil name and layer names and filter by layer count.
+- In Import artwork or sheet, choose original, vivid, warm, cool, grayscale, sepia, high-contrast black and white, black or custom-color silhouette, or cutting outline. Effects preview before save and preserve the alpha channel. Silhouette and contour filters require transparency; remove a plain background first if needed. Filters are baked into the locally saved imported pixels (the downloaded original is not changed).
+- [Public Domain Vectors license](https://publicdomainvectors.org/en/public-domain) and [Openverse](https://openverse.org/) are additional free-art starting points. Review individual licenses.

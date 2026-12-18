@@ -1,0 +1,285 @@
+/* Keepsake AI Prompt Studio, free art directory and local image sheet importer.
+   No generation provider, API key, remote image upload or network request is required. */
+(()=>{
+ const el=(tag,attrs={},...children)=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else if(k==='value')n.value=v;else n.setAttribute(k,v===true?'':v)}for(const c of children.flat(8))if(c!==null&&c!==undefined&&c!==false)n.append(c.nodeType?c:document.createTextNode(c));return n};
+ const btn=(t,f,cls='')=>el('button',{type:'button',class:'btn '+cls,onclick:f},t);
+ const hint=t=>el('p',{class:'hint'},t);
+ const link=(title,url,cls='btn small')=>el('a',{class:cls,href:url,target:'_blank',rel:'noopener noreferrer'},title);
+ const field=(title,input)=>el('label',{class:'studio-field'},el('span',null,title),input);
+ const select=(options,value,label)=>{const s=el('select',{'aria-label':label},options.map(([k,v])=>el('option',{value:k},v)));s.value=value;return s};
+ const sheet=(title,close,...content)=>el('div',{class:'sheet studio-sheet'},el('div',{class:'sheet-head'},el('h3',null,title),btn('Close',close,'small')),...content);
+ const canvas=(w,h)=>el('canvas',{width:w,height:h});
+ const grid={1:[1,1],2:[2,1],3:[3,1],4:[2,2],5:[3,2],6:[3,2]};
+ const counts=[[1,'1 cutout'],[2,'2 cutouts · 2 × 1'],[3,'3 cutouts · 3 × 1'],[4,'4 cutouts · 2 × 2'],[5,'5 cutouts · 3 × 2 (1 blank)'],[6,'6 cutouts · 3 × 2']].map(([k,v])=>[String(k),v]);
+ const themes={
+  Birthday:{scene:'A festive birthday celebration',layers:['A tall decorative balloon arch and confetti garland','A tiered birthday cake with candles on a level base','A cluster of wrapped gifts and bows','Party hats, stars and a small gift','A bunch of balloons on connected ribbons','A festive cluster of cupcakes'],palette:'navy, coral, gold and cream'},
+  Christmas:{scene:'A cozy winter Christmas village',layers:['A snowy evergreen forest and glowing star','A picturesque chalet with snowy roof and lit windows','Decorated fir trees with presents on snow','A snowman and glowing lantern on a snowy base','A wreath and ribbon with berries','A small sleigh filled with gifts'],palette:'evergreen, warm red, ivory and gold'},
+  Nativity:{scene:'The Nativity of Christ at Bethlehem',layers:['Bethlehem hillside below a luminous golden star','A rustic stable with palm trees on connected ground','Mary and Joseph with infant Jesus in a manger','Wise men with gifts, a shepherd and sheep','A golden angel with wings and a connected base','An olive branch and lambs on rocky ground'],palette:'midnight blue, gold, warm earth, ivory and teal'},
+  'Valentine’s Day':{scene:'An elegant romantic garden',layers:['A curved garden arch covered in roses and leaves','A large folded heart with floral decoration','A romantic bouquet on a connected base','Two lovebirds among flowers','A gift with ribbon','A smaller cluster of roses'],palette:'burgundy, dusty rose, sage and ivory'},
+  Anniversary:{scene:'An elegant anniversary celebration',layers:['A decorative arch of greenery with tiny lights','Two champagne glasses and flowers on a connected base','An arrangement of roses and ribbon','A gift and heart-shaped accents','A pair of intertwined hearts','A small floral cluster'],palette:'deep green, champagne gold and ivory'},
+  Wedding:{scene:'A timeless wedding garden',layers:['A garden arch with greenery and flowers','An elegant wedding cake and stand','A floral arrangement on a connected base','A pair of rings resting on a small ribbon display','A wedding bouquet','A cluster of delicate flowers'],palette:'ivory, soft green and antique gold'},
+  Easter:{scene:'A cheerful spring Easter garden',layers:['Spring blossoms and a distant sunny garden','A decorated Easter basket','A rabbit among flowers','Painted eggs on grass','Butterflies attached to a flower cluster','A small spring bouquet'],palette:'sage, pale blue, golden yellow and lavender'},
+  'Thank you':{scene:'A beautiful botanical thank-you card',layers:['A leafy botanical arch','A tall bouquet of wildflowers','A potted plant with blossoms','A cluster of flowers and a ribbon','A butterfly on a leaf','A smaller bouquet'],palette:'forest green, cream, ochre and muted coral'},
+  Custom:{scene:'My original paper pop-up scene',layers:['A tall background silhouette','The main scene centerpiece','An accent on a connected base','A foreground detail','A complementary small object','A second foreground detail'],palette:'coordinated colors of my choice'}
+ };
+ const styles=[['storybook','Vintage storybook watercolor'],['paper','Textured layered paper craft'],['modern','Clean modern vector'],['botanical','Detailed botanical illustration'],['realistic','Realistic painted illustration'],['comic','Playful cartoon'],['engraved','Vintage engraved illustration'],['minimal','Minimal geometric artwork'],['custom','Custom style']];
+ const styleText={storybook:'richly detailed vintage storybook watercolor and gouache, subtle painted texture and warm highlights',paper:'handmade textured paper-cut illustration, with layered-looking color shapes but flat artwork',modern:'clean modern vector illustration with smooth solid color regions',botanical:'finely detailed classical botanical illustration',realistic:'realistic hand-painted illustration with defined contours and dimensional shading within the art',comic:'playful cartoon illustration with confident outlines and colorful shapes',engraved:'vintage engraved illustration with crisp fine lines',minimal:'minimal geometric illustration with simple distinct forms'};
+ const layoutText=n=>{const [c,r]=grid[n];return n===1?'one centered cutout':c+' columns × '+r+' rows, '+n+' cutouts'+(n===5?' (bottom-right cell blank)':' in equal-sized cells')};
+ function makePrompt({scene,occasion,style,palette,output,difficulty,count,layers,mode='sheet',index=0,notes=''}) {
+  const single=mode==='individual',n=single?1:count,subjects=single?[layers[index]]:layers;
+  const medium=output==='outline'?'Black clean outline drawing on a white interior, no grayscale shading or texture. Keep closed drawable contours; clear black outer boundary.':output==='silhouette'?'Solid black silhouette, no interior detail, crisp edges.':`Full-color artwork in a consistent palette: ${palette||'coordinated colors'}. Art style: ${style}.`;
+  const construction=difficulty==='easy'?'Keep large broad shapes and very few small protrusions; suitable for hand cutting with ordinary scissors.':difficulty==='deluxe'?'Allow sophisticated detail INSIDE the silhouette and a moderately intricate outside contour, but avoid fragile hair-thin bridges or isolated specks.':'Balance fine illustrative detail with a reasonably simple outer edge that can be cut with scissors.';
+  const [cols,rows]=grid[n];
+  const specification=subjects.map((s,i)=>`${n===1?'Subject':('Row '+(Math.floor(i/cols)+1)+', column '+(i%cols+1))}: ${s||'A complementary connected detail for the scene'}`).join('\n');
+  return `Create original printable flat artwork for a traditional paper pop-up greeting card. Occasion: ${occasion}. Scene: ${scene||'an original coordinated scene'}.\n\nOUTPUT: ${n===1?'One individual cutout on its own image.':`One contact sheet, with ${cols} equal-width columns and ${rows} equal-height rows in a strictly aligned grid. Exactly ${n} separate illustrations; read left to right, top to bottom. Each illustration must fit completely within its own grid cell.${n===5?' Leave row 2, column 3 completely blank.':''}`} ${n===1?'Center the entire illustration.':'Use generous clear space between cells; no printed grid lines.'}\n\n${specification}\n\n${medium}\n${construction}\n\nEach cutout must be a flat FRONT-FACING orthographic illustration, completely visible, with a single connected, easy-to-cut silhouette and a broad, fairly level lower edge for attaching to a separate folding paper mount. Preserve the whole shape. Leave at least 8% clear margin around every cutout. Use genuine transparent background (alpha channel, preferably PNG), or a solid plain white background if transparency is unavailable. No checkerboard graphic, no cast shadow outside the silhouette, no overlap between pieces, no text, labels, numbers, logos, watermarks, card mockup, perspective photo, cut-line guesses or printed glue tabs. High resolution, crisp edges. Keep all pieces visually coordinated. These are decorative standees, not an engineered fold mechanism; Keepsake will provide the mounts and cutting boundary.\n${notes?'\nAdditional preferences: '+notes+'\n':''}`.trim();
+ }
+ function readSaved(){try{const d=JSON.parse(localStorage.getItem('keepsake-prompt-studio')||'null');return d&&themes[d.occasion]?d:null}catch{return null}}
+ function prompt({openModal,close,toast,importAction}){
+  const saved=readSaved()||{},occasion=select(Object.keys(themes).map(k=>[k,k]),saved.occasion||'Christmas','Occasion'),scene=el('textarea',{rows:2,maxlength:400,placeholder:'Describe the scene you want to create','aria-label':'Scene description'}),style=select(styles,saved.style||'storybook','Art style'),customStyle=el('input',{type:'text',maxlength:180,placeholder:'Describe your own style','aria-label':'Custom art style',value:saved.customStyle||''}),palette=el('input',{type:'text',maxlength:160,'aria-label':'Color palette',placeholder:'e.g. navy, gold, cream'}),output=select([['color','Colored cutouts'],['outline','Black & white outlines'],['silhouette','Solid black silhouettes']],saved.output||'color','Output type'),difficulty=select([['easy','Easy · broad shapes'],['medium','Medium · detailed art'],['deluxe','Deluxe · intricate artwork']],saved.difficulty||'medium','Cutting difficulty'),count=select(counts,String(saved.count||4),'Number of layers'),mode=select([['sheet','All cutouts on a sheet'],['individual','One image per cutout']],saved.mode||'sheet','Generation layout'),notes=el('textarea',{rows:2,maxlength:450,placeholder:'Ages, specific objects, colors, mood…','aria-label':'Extra instructions'}),layerList=el('div',{class:'studio-layers'}),layerPick=select([], '0','Individual cutout'),out=el('textarea',{class:'prompt-output',rows:9,readonly:true,'aria-label':'Generated AI prompt'}),state=el('p',{class:'hint','aria-live':'polite'});
+  const customWrap=field('Custom style',customStyle),pickWrap=field('Which cutout to generate',layerPick);
+  let layerInputs=[],descriptions=[],selected=0;
+  const defaults=()=>themes[occasion.value]||themes.Custom;
+  scene.value=saved.scene??defaults().scene;palette.value=saved.palette??defaults().palette;notes.value=saved.notes||'';
+  function drawLayers(){
+   const n=Number(count.value);layerList.replaceChildren();layerInputs=[];
+   for(let i=0;i<n;i++){const inp=el('textarea',{rows:2,maxlength:240,placeholder:'Describe cutout '+(i+1),'aria-label':'Layer '+(i+1)+' description',value:descriptions[i]??defaults().layers[i]});inp.oninput=()=>{descriptions[i]=inp.value;render()};layerInputs.push(inp);layerList.append(el('label',{class:'studio-layer'},el('span',null,i+1),inp))}
+   layerPick.replaceChildren(...layerInputs.map((_,i)=>el('option',{value:i},'Cutout '+(i+1))));selected=Math.min(selected,n-1);layerPick.value=String(selected);render()
+  }
+  function config(){return {occasion:occasion.value,scene:scene.value.trim(),style:style.value==='custom'?(customStyle.value.trim()||'original coordinated style'):styleText[style.value],palette:palette.value.trim(),output:output.value,difficulty:difficulty.value,count:Number(count.value),layers:layerInputs.map(i=>i.value.trim()),mode:mode.value,index:selected,notes:notes.value.trim()}}
+  function render(){
+   customWrap.classList.toggle('hidden',style.value!=='custom');pickWrap.classList.toggle('hidden',mode.value!=='individual');
+   out.value=makePrompt(config());state.textContent=mode.value==='sheet'?('Expected sheet: '+layoutText(Number(count.value))+'.'):`Prompt for cutout ${selected+1} of ${count.value}. Generate each image separately.`;
+   try{localStorage.setItem('keepsake-prompt-studio',JSON.stringify({...config(),style:style.value,customStyle:customStyle.value,layers:descriptions.slice()}))}catch{}
+  }
+  occasion.onchange=()=>{scene.value=defaults().scene;palette.value=defaults().palette;descriptions=[...defaults().layers];selected=0;drawLayers()};
+  count.onchange=()=>{layerInputs.forEach((v,i)=>descriptions[i]=v.value);drawLayers()};layerPick.onchange=()=>{selected=Number(layerPick.value);render()};
+  for(const f of [scene,style,customStyle,palette,output,difficulty,mode,notes])f.addEventListener('input',render);
+  descriptions=Array.isArray(saved.layers)?saved.layers.slice(0,6):[...defaults().layers];drawLayers();
+  async function copy(){
+   try{await navigator.clipboard.writeText(out.value);toast('Prompt copied. Paste it into your image generator.')}
+   catch{out.focus();out.select();out.setSelectionRange(0,out.value.length);let ok=false;try{ok=document.execCommand('copy')}catch{}toast(ok?'Prompt copied':'Prompt selected. Use Copy from the text menu.')}
+  }
+  function downloadPrompt(){
+   const s=config(),content=s.mode==='individual'?s.layers.map((_,i)=>'CUTOUT '+(i+1)+'\n\n'+makePrompt({...s,index:i})).join('\n\n====================\n\n'):out.value;
+   const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'})),a=el('a',{href:url,download:'keepsake-image-prompt.txt'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)
+  }
+  const body=sheet('AI Prompt Studio',close,
+   hint('Create precise prompts for an external image generator. No AI account or API key is needed to write a prompt here.'),
+   el('div',{class:'studio-form'},field('Occasion',occasion),field('Cutout count',count),field('Scene',scene),field('Art style',style),customWrap,field('Color palette',palette),field('Artwork type',output),field('Cutting difficulty',difficulty),field('Generation layout',mode)),
+   el('h4',null,'Cutouts · back to front'),hint('Customize each piece. Place the largest scenic backdrop first, then smaller foreground pieces.'),layerList,field('Additional preferences (optional)',notes),pickWrap,
+   el('div',{class:'studio-result'},el('h4',null,'Your image-generation prompt'),state,out,el('div',{class:'studio-actions'},btn('Copy prompt',copy,'primary'),btn('Download prompt',downloadPrompt),link('Open ChatGPT','https://chatgpt.com/','btn'))),
+   el('div',{class:'studio-next'},el('h4',null,'Have your generated art?'),hint('Save the image as PNG, then import it here. Keepsake can split a sheet into separate cutouts.'),btn('Import artwork or sheet',()=>importAction(mode.value==='individual'?1:Number(count.value),()=>openModal(body),{name:scene.value.trim().slice(0,100),layers:mode.value==='individual'?[layerInputs[selected].value]:layerInputs.map(f=>f.value)}),'primary wide')));
+  openModal(body)
+ }
+ const sources=[
+  {id:'openclipart',kind:'art',name:'Openclipart',url:'https://openclipart.org/',license:'CC0 / public domain',rights:'pd',formats:['svg','png'],desc:'Illustrations, animals, holiday clip art, silhouettes and SVG shapes.',terms:'https://openclipart.org/share'},
+  {id:'svgrepo',kind:'art',name:'SVG Repo',url:'https://www.svgrepo.com/',license:'License varies by file',rights:'mixed',formats:['svg','png'],desc:'Vector icons, shapes and silhouettes. Prefer CC0 or public-domain artwork.',terms:'https://www.svgrepo.com/page/licensing'},
+  {id:'pdvectors',kind:'art',name:'Public Domain Vectors',url:'https://publicdomainvectors.org/en/',license:'CC0 / public domain',rights:'pd',formats:['svg'],desc:'Free vector clip art for animals, flowers, landscapes, celebrations and more.',terms:'https://publicdomainvectors.org/en/public-domain'},
+  {id:'commons',kind:'art',name:'Wikimedia Commons',url:'https://commons.wikimedia.org/',license:'Public domain / open licenses',rights:'mixed',formats:['svg','png'],desc:'Vintage prints, botanical images and illustrations. Read the individual file license.',terms:'https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia'},
+  {id:'openverse',kind:'art',name:'Openverse',url:'https://openverse.org/',license:'Creative Commons / public domain',rights:'mixed',formats:['png'],desc:'Search images across open collections; check the source license and attribution requirements.',terms:'https://openverse.org/'},
+  {id:'canon',kind:'paper',name:'Canon Creative Park',url:'https://creativepark.canon/en/special/popupcards/index.html',license:'Free personal crafts',rights:'personal',formats:['pdf'],desc:'Holiday and birthday print-and-build pop-up designs. Commercial use is prohibited; use the official print flow.',terms:'https://creativepark.canon/en/contents/CNT-0029333/index.html'},
+  {id:'dahmen',kind:'paper',name:'Peter Dahmen',url:'https://peterdahmen.de/en/category/tutorials/',license:'Private, non-commercial use',rights:'personal',formats:['pdf'],desc:'Paper engineering, flowers, Christmas trees, and advanced folding mechanisms.',terms:'https://peterdahmen.de/en/faq/'},
+  {id:'sabuda',kind:'paper',name:'Robert Sabuda',url:'https://www.robertsabuda.com/',license:'Check creator terms',rights:'check',formats:['pdf'],desc:'Printable pop-up projects, from basic folds to advanced structures.',terms:'https://www.robertsabuda.com/ship-advanced.html'}
+ ];
+ const sourceStyles=[['any','Any style'],['color','Full color'],['silhouette','Silhouette'],['outline','Outline / stencil'],['watercolor','Watercolor'],['vintage','Vintage illustration'],['cartoon','Cartoon'],['vector','Simple vector']];
+ const styleKeywords={color:'color',silhouette:'silhouette',outline:'outline',watercolor:'watercolor',vintage:'vintage illustration',cartoon:'cartoon',vector:'vector'};
+ const formatLabels={svg:'SVG',png:'Raster images',pdf:'Printable PDF'};
+ // Provider links, not a remote scraper. Native SVG Repo style routes are used where available.
+ function sourceURL(id,subject,style='any',format='all'){
+  const s=sources.find(x=>x.id===id);if(!s)return '';
+  const term=String(subject||'').trim(),extra=styleKeywords[style]||'',q=[term,extra].filter(Boolean).join(' ');
+  if(!q)return s.url;
+  const encoded=encodeURIComponent(q);
+  if(id==='openclipart')return 'https://openclipart.org/search/?query='+encoded;
+  if(id==='svgrepo'){
+   const native={color:'multicolor',silhouette:'monocolor',outline:'outlined'}[style],slug=(native&&term?term:q).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+   return slug?'https://www.svgrepo.com/vectors/'+encodeURIComponent(slug)+'/'+(native&&term?native+'/':''):s.url
+  }
+  if(id==='commons')return 'https://commons.wikimedia.org/w/index.php?title=Special%3AMediaSearch&type=image&search='+encodeURIComponent(q+(format==='svg'?' svg':''));
+  if(id==='openverse')return 'https://openverse.org/search/image?q='+encoded;
+  return s.url
+ }
+ function resources({openModal,close,importAction,promptAction}){
+  const list=el('div',{class:'source-list'}),tabs=el('div',{class:'source-tabs'}),keyword=el('input',{type:'search',maxlength:100,placeholder:'e.g. birthday cake, roses, snowman',value:'','aria-label':'Search artwork subject'}),style=select(sourceStyles,'any','Artwork search style'),rights=select([['all','All license types'],['pd','CC0 / public-domain sites'],['mixed','Open licenses · check each file'],['personal','Personal crafting only'],['check','Check creator terms']],'all','Source license filter'),format=select([['all','All formats'],['svg','SVG vectors'],['png','PNG / raster images'],['pdf','Printable PDFs']],'all','Source format filter'),status=el('p',{class:'hint','aria-live':'polite'}),chips=el('div',{class:'source-chips'});
+  let current='art';
+  const subjects=[['Birthday','birthday cake'],['Christmas','Christmas tree'],['Nativity','nativity'],['Valentine','heart flowers'],['Easter','Easter bunny'],['Wedding','wedding flowers'],['Flowers','flowers'],['Animals','animals'],['Butterflies','butterflies']];
+  for(const [label,q] of subjects)chips.append(btn(label,()=>{keyword.value=q;show(current)},'small'));
+  const searches=new Set(['openclipart','svgrepo','commons','openverse']);
+  function show(kind){
+   current=kind;[...tabs.children].forEach(b=>{const yes=b.dataset.kind===kind;b.classList.toggle('on',yes);b.setAttribute('aria-pressed',String(yes))});
+   [...chips.children].forEach((b,i)=>b.classList.toggle('on',keyword.value===subjects[i][1]));
+   const filtered=sources.filter(s=>(kind==='all'||s.kind===kind)&&(rights.value==='all'||s.rights===rights.value)&&(format.value==='all'||s.formats.includes(format.value)));
+   const q=[keyword.value.trim(),styleKeywords[style.value]].filter(Boolean).join(' ');
+   status.textContent=filtered.length+' source'+(filtered.length===1?'':'s')+(q?' · Search: '+q:'');
+   list.replaceChildren(...filtered.map(s=>{
+    const direct=searches.has(s.id)&&!!q;
+    return el('article',{class:'source-card'},el('div',{class:'source-top'},el('h4',null,s.name),link(direct?'Search ↗':'Visit ↗',sourceURL(s.id,keyword.value,style.value,format.value),'btn small '+(direct?'primary':''))),el('div',{class:'source-badges'},el('span',{class:'source-license'},s.license),...s.formats.map(f=>el('span',{class:'source-format'},formatLabels[f]))),el('p',null,s.desc),el('div',{class:'source-foot'},direct?link('Browse homepage',s.url,'source-terms'):null,link('Usage terms',s.terms,'source-terms')),direct?null:q&&el('small',{class:'hint source-manual'},'Search on the site for “'+q+'”.'))
+   }));
+   if(!filtered.length)list.append(el('div',{class:'source-empty'},'No sources match those filters.',btn('Clear filters',reset,'small')));
+   if(kind==='paper'||format.value==='pdf')list.append(hint('Use printable templates with their original folding instructions. Keepsake imports image artwork and editable Keepsake files, not arbitrary PDF paper mechanisms.'));
+   else list.append(hint('Download an SVG, PNG or other supported image you have permission to use, then import it as a cutout.'));
+  }
+  function reset(){keyword.value='';style.value='any';rights.value='all';format.value='all';show('art')}
+  for(const [kind,label] of [['art','Reusable art'],['paper','Printable projects'],['all','All sources']]){const b=btn(label,()=>show(kind),'small');b.dataset.kind=kind;tabs.append(b)}
+  keyword.oninput=()=>show(current);
+  for(const f of [style,rights,format])f.onchange=()=>show(current);
+  const body=sheet('Free stencil sources',close,hint('Search by subject, choose a style, and open matching searches on the artwork sites.'),
+    el('div',{class:'source-search'},field('Search artwork',keyword),chips,el('div',{class:'source-filter-grid'},field('Style',style),field('License',rights),field('File format',format),btn('Reset filters',reset,'small source-reset'))),tabs,status,list,
+    el('div',{class:'studio-actions'},btn('Import artwork',()=>importAction(1,()=>openModal(body)),'primary'),btn('AI Prompt Studio',()=>promptAction(()=>openModal(body)))),
+    hint('Filters narrow the source directory; artwork search results open on the external site. Confirm each asset’s reuse terms before sharing.'));
+  show(current);openModal(body)
+ }
+ function decode(file){
+  return new Promise((resolve,reject)=>{
+   if(file.size>30*1024*1024){reject(Error('Choose an image smaller than 30 MB.'));return}
+   const url=URL.createObjectURL(file),im=new Image();
+   im.onload=()=>{try{
+    const w=im.naturalWidth,h=im.naturalHeight;if(!w||!h)throw Error('This image has no usable dimensions.');
+    const k=Math.min(1,2400/Math.max(w,h)),c=canvas(Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k)));c.getContext('2d').drawImage(im,0,0,c.width,c.height);resolve(c)
+   }catch(e){reject(e)}finally{URL.revokeObjectURL(url)}};
+   im.onerror=()=>{URL.revokeObjectURL(url);reject(Error('Could not open that image. Try a PNG, JPEG, WebP or SVG.'))};im.src=url
+  });
+ }
+ function alphaStats(c){
+  const q=canvas(Math.max(1,Math.round(c.width*Math.min(1,160/Math.max(c.width,c.height)))),Math.max(1,Math.round(c.height*Math.min(1,160/Math.max(c.width,c.height))))),ctx=q.getContext('2d',{willReadFrequently:true});ctx.drawImage(c,0,0,q.width,q.height);const d=ctx.getImageData(0,0,q.width,q.height).data;let alpha=false,ink=0;
+  for(let i=3;i<d.length;i+=4){if(d[i]<230)alpha=true;if(d[i]>60)ink++}
+  return {alpha,empty:ink<3}
+ }
+ // Find a clear gutter near each nominal cut line. The user's layout remains authoritative.
+ function gridLines(src,n,auto=true){
+  const [cols,rows]=grid[n]||grid[1],even=(dim,k)=>Array.from({length:k+1},(_,i)=>Math.round(i*dim/k));
+  if(!auto||n===1)return {xs:even(src.width,cols),ys:even(src.height,rows)};
+  const k=Math.min(1,480/Math.max(src.width,src.height)),probe=canvas(Math.max(1,Math.round(src.width*k)),Math.max(1,Math.round(src.height*k))),ctx=probe.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(src,0,0,probe.width,probe.height);const {width:w,height:h}=probe,d=ctx.getImageData(0,0,w,h).data;
+  let border=0,blank=0,transparent=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(x===0||y===0||x===w-1||y===h-1){const j=(y*w+x)*4;border++;if(d[j+3]<50)transparent++;if(d[j+3]>220&&Math.min(d[j],d[j+1],d[j+2])>235)blank++}
+  const alpha=transparent>border*.45,white=blank>border*.65;if(!alpha&&!white)return {xs:even(src.width,cols),ys:even(src.height,rows)};
+  const xx=new Float32Array(w),yy=new Float32Array(h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const j=(y*w+x)*4,v=alpha?d[j+3]/255:Math.min(1,(255-Math.min(d[j],d[j+1],d[j+2]))/70);xx[x]+=v/h;yy[y]+=v/w}
+  function cuts(scores,num,real){
+   const size=scores.length,lines=[0],cell=size/num;
+   for(let i=1;i<num;i++){
+    let best=Math.round(i*cell),cost=Infinity;const spread=Math.round(cell*.20),mid=i*cell;
+    for(let x=Math.max(2,Math.floor(mid-spread));x<=Math.min(size-3,Math.ceil(mid+spread));x++){
+     const v=(scores[x-2]+2*scores[x-1]+3*scores[x]+2*scores[x+1]+scores[x+2])/9+Math.abs(x-mid)/cell*.045;
+     if(v<cost){cost=v;best=x}
+    }
+    lines.push(Math.round(best/size*real));
+   }
+   return [...lines,real]
+  }
+  return {xs:cuts(xx,cols,src.width),ys:cuts(yy,rows,src.height)}
+ }
+ function splitSheet(src,n,remove,tolerance=38,lines=gridLines(src,n,true)){
+  const [cols,rows]=grid[n]||grid[1],out=[];
+  for(let i=0;i<n;i++){
+   const col=i%cols,row=Math.floor(i/cols),x=lines.xs[col],y=lines.ys[row],w=lines.xs[col+1]-x,h=lines.ys[row+1]-y;
+   if(w<1||h<1)throw Error('This image is too small for the chosen grid.');
+   let c=canvas(w,h);c.getContext('2d').drawImage(src,x,y,w,h,0,0,w,h);
+   let a=alphaStats(c);
+   if(remove&&!a.alpha){c=KS.removeBackground(c,tolerance,false);a=alphaStats(c)}
+   if(a.alpha&&!a.empty)c=KS.trimAlpha(c);
+   out.push({canvas:c,alpha:a.alpha,empty:a.empty,index:i})
+  }
+  return out
+ }
+ const artFilters=[['original','Original artwork'],['vivid','Vivid color'],['warm','Warm color'],['cool','Cool color'],['gray','Grayscale'],['sepia','Vintage sepia'],['contrast','High-contrast black & white'],['silhouette','Black silhouette'],['solid','Single-color silhouette'],['outline','Cutting outline']];
+ function filterCutout(piece,kind='original',strength=100,ink='#006676'){
+  if(kind==='original'||piece.empty)return piece;
+  const shape=['silhouette','solid','outline'].includes(kind);
+  if(shape&&!piece.alpha)return piece;
+  const src=piece.canvas,w=src.width,h=src.height,c=canvas(w,h),ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(src,0,0);
+  const im=ctx.getImageData(0,0,w,h),d=im.data,t=Math.max(0,Math.min(1,strength/100)),rgb=(/^#[0-9a-f]{6}$/i.test(ink)?ink:'#006676').slice(1).match(/../g).map(x=>parseInt(x,16));
+  const stride=Math.max(1,Math.round(Math.max(w,h)*(.0015+.005*t))),inside=(x,y)=>x>=0&&x<w&&y>=0&&y<h&&d[(y*w+x)*4+3]>80;
+  for(let p=0;p<w*h;p++){
+   const i=p*4;if(!d[i+3])continue;
+   const r=d[i],g=d[i+1],b=d[i+2],L=.2126*r+.7152*g+.0722*b;let R=r,G=g,B=b;
+   if(kind==='gray')R=G=B=L;
+   if(kind==='sepia'){R=.393*r+.769*g+.189*b;G=.349*r+.686*g+.168*b;B=.272*r+.534*g+.131*b;}
+   if(kind==='vivid'){R=L+(r-L)*1.65;G=L+(g-L)*1.65;B=L+(b-L)*1.65;}
+   if(kind==='warm'){R=r*1.10+12;G=g*1.02+2;B=b*.85;}
+   if(kind==='cool'){R=r*.88;G=g*1.03+3;B=b*1.12+9;}
+   if(kind==='contrast')R=G=B=L<142?0:255;
+   if(kind==='silhouette')R=G=B=0;
+   if(kind==='solid')[R,G,B]=rgb;
+   if(kind==='outline'){
+    const x=p%w,y=(p/w)|0,edge=!inside(x-stride,y)||!inside(x+stride,y)||!inside(x,y-stride)||!inside(x,y+stride)||!inside(x-stride,y-stride)||!inside(x+stride,y+stride)||!inside(x+stride,y-stride)||!inside(x-stride,y+stride);
+    R=G=B=edge?0:255
+   }
+   const factor=shape?1:t;d[i]=r+(R-r)*factor;d[i+1]=g+(G-g)*factor;d[i+2]=b+(B-b)*factor;
+  }
+  ctx.putImageData(im,0,0);return {...piece,canvas:c}
+ }
+ function newLayers(records){
+  const n=records.length;
+  return records.map((r,i)=>{const t=n===1?.55:i/(n-1);return {piece:'photo',photoId:r.meta.id,shape:r.meta.alpha?'subject':'rectangle',x:n===1?.08:i===0?.03:(i%2===0?-.22:.29)*Math.min(1,t*2),y:n===1?.35:-.10+t*.76,size:n===1?.94:1.24-t*.47,depth:.12+t*.17}})
+ }
+ async function persistPieces(pieces,names){
+  const records=[];
+  for(let i=0;i<pieces.length;i++){
+   const p=pieces[i],type=p.alpha?'image/png':'image/jpeg',blob=await KS.toBlob(p.canvas,type,.95),data=await blob.arrayBuffer(),id=KS.portable.uid('p'),name=String(names[i]||'Imported cutout').trim().slice(0,120);
+   records.push(await KS.photos.preparePortable(id,data,type,Date.now(),name))
+  }
+  await KS.db.importBatch({photos:records.map(r=>r.photo),meta:records.map(r=>r.meta)});
+  records.forEach(r=>KS.photos.meta.set(r.meta.id,r.meta));
+  return {layers:newLayers(records),meta:records.map(r=>r.meta)}
+ }
+ function importer({openModal,close,toast,layout=1,onImport,designer=false,capacity=6,suggestions=null}){
+  const picker=el('input',{type:'file',accept:'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/*',hidden:true,'aria-label':'Choose artwork image'}),fileLabel=el('p',{class:'hint'},'No image selected'),count=select(counts,String(grid[layout]?layout:1),'Sheet grid'),remove=el('input',{type:'checkbox',checked:true}),auto=el('input',{type:'checkbox',checked:true}),tol=el('input',{type:'range',min:12,max:86,value:38,'aria-label':'Background removal strength'}),name=el('input',{type:'text',maxlength:100,placeholder:'Stencil or artwork set name','aria-label':'Artwork set name',value:'My new stencil'}),status=el('p',{class:'hint','aria-live':'polite'}),thumbs=el('div',{class:'sheet-cutouts'}),overview=el('div',{class:'import-overview hidden'}),mode=select([['add','Add to current layers'],['replace','Replace current layers']],'add','Import placement'),go=btn(designer?'Import selected layers':'Create editable stencil',save,'primary wide');
+  const effect=select(artFilters,'original','Artwork filter'),strength=el('input',{type:'range',min:0,max:100,value:100,'aria-label':'Filter strength'}),ink=el('input',{type:'color',value:'#006676','aria-label':'Silhouette color'}),filterNote=el('p',{class:'hint','aria-live':'polite'}),strengthField=field('Filter strength',strength),inkField=field('Silhouette color',ink),filterBox=el('div',{class:'art-filter-box hidden'},el('h4',null,'Artwork filters'),el('div',{class:'source-filter-grid'},field('Effect',effect),inkField),strengthField,filterNote,btn('Reset artwork filter',()=>{effect.value='original';strength.value=100;renderFilters()},'small'));
+  let src=null,pieces=[],choices=[],busy=false,loadedName='',currentCount=Number(count.value);
+  function renderFilters(){
+   const kind=effect.value,shape=['silhouette','solid','outline'].includes(kind);
+   inkField.classList.toggle('hidden',kind!=='solid');
+   strengthField.classList.toggle('hidden',['original','silhouette','solid'].includes(kind));
+   filterNote.textContent=shape&&choices.some(v=>!v.p.empty&&!v.p.alpha)?'Some pieces have an opaque background. Enable background removal before using silhouette or outline filters; those pieces stay unchanged.':kind==='outline'?'Black outer contour with a white interior, for easy cutting. Use strength to adjust line thickness.':kind==='silhouette'||kind==='solid'?'Turns the transparent subject into a solid cutout.':'Preview the effect before you save. Original download stays unchanged.';
+   for(const choice of choices){
+    choice.filtered=filterCutout(choice.p,kind,Number(strength.value),ink.value);
+    const c=choice.filtered.canvas,ct=choice.fig.getContext('2d'),k=Math.min(244/c.width,174/c.height);
+    ct.clearRect(0,0,260,190);ct.drawImage(c,(260-c.width*k)/2,(190-c.height*k)/2,c.width*k,c.height*k);
+   }
+  }
+  effect.onchange=renderFilters;strength.onchange=renderFilters;ink.onchange=renderFilters;
+  go.disabled=true;
+  function setStatus(){
+   const selected=choices.filter(c=>c.check.checked&&!c.p.empty).length;
+   let msg=selected+' of '+pieces.length+' cutouts selected.';
+   if(designer&&mode.value==='add'&&selected>capacity)msg+=' Only '+capacity+' more fit. Deselect pieces or choose Replace.';
+   status.textContent=src?msg:'Choose a generated image or downloaded artwork to begin.';
+   go.disabled=busy||!selected||(designer&&mode.value==='add'&&selected>capacity)
+  }
+  function build(){
+   if(!src)return;
+   const n=Number(count.value),same=n===currentCount,prior=same?choices.map(c=>({checked:c.check.checked,name:c.name.value})):[];currentCount=n;
+   try{
+    const lines=gridLines(src,n,auto.checked);pieces=splitSheet(src,n,remove.checked,Number(tol.value),lines);
+    thumbs.replaceChildren();choices=[];
+    const [cols,rows]=grid[n],cw=Math.min(480,src.width),ch=Math.round(src.height*cw/src.width),cv=canvas(cw,ch),ct=cv.getContext('2d');ct.drawImage(src,0,0,cw,ch);ct.strokeStyle='#216f7b';ct.lineWidth=2;ct.setLineDash([5,4]);
+    for(let i=1;i<cols;i++){ct.beginPath();ct.moveTo(cw*lines.xs[i]/src.width,0);ct.lineTo(cw*lines.xs[i]/src.width,ch);ct.stroke()}for(let i=1;i<rows;i++){ct.beginPath();ct.moveTo(0,ch*lines.ys[i]/src.height);ct.lineTo(cw,ch*lines.ys[i]/src.height);ct.stroke()}
+    overview.replaceChildren(cv);overview.classList.remove('hidden');
+    for(const p of pieces){
+     const check=el('input',{type:'checkbox','aria-label':'Include cutout '+(p.index+1),checked:!p.empty&&(prior[p.index]?.checked??true),disabled:p.empty}),nm=el('input',{type:'text',maxlength:90,'aria-label':'Cutout '+(p.index+1)+' name',value:prior[p.index]?.name||suggestions?.layers?.[p.index]?.slice(0,90)||('Cutout '+(p.index+1))}),fig=canvas(260,190),ct=fig.getContext('2d'),k=Math.min(244/p.canvas.width,174/p.canvas.height);
+     ct.drawImage(p.canvas,(260-p.canvas.width*k)/2,(190-p.canvas.height*k)/2,p.canvas.width*k,p.canvas.height*k);
+     check.onchange=setStatus;choices.push({p,check,name:nm,fig,filtered:p});thumbs.append(el('div',{class:'cutout-tile'},fig,el('label',{class:'cutout-check'},check,p.empty?'Empty cell':'Include '+(p.index+1)),nm))
+    }filterBox.classList.remove('hidden');renderFilters();setStatus()
+   }catch(e){status.textContent=e.message;go.disabled=true}
+  }
+  picker.onchange=async()=>{const f=picker.files[0];if(!f)return;busy=true;go.disabled=true;status.textContent='Preparing image…';try{src=await decode(f);loadedName=f.name;fileLabel.textContent=f.name+' · '+src.width+' × '+src.height+' px';name.value=suggestions?.name||f.name.replace(/\.[^.]+$/,'').slice(0,100)||'New stencil';choices=[];build()}catch(e){status.textContent=e.message;src=null;pieces=[];choices=[];thumbs.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden')}finally{busy=false;picker.value='';if(src)setStatus()}};
+  count.onchange=build;remove.onchange=build;auto.onchange=build;tol.onchange=build;mode.onchange=setStatus;
+  async function save(){
+   if(busy)return;const chosen=choices.filter(c=>c.check.checked&&!c.p.empty);if(!chosen.length)return;const title=name.value.trim();
+   if(!title){name.focus();toast('Enter a name for the artwork.');return}if(designer&&mode.value==='add'&&chosen.length>capacity){setStatus();return}
+   busy=true;go.disabled=true;status.textContent='Saving cutouts locally…';
+   try{
+    const r=await persistPieces(chosen.map(x=>x.filtered||x.p),chosen.map((x,i)=>title+' – '+(x.name.value.trim()||('Cutout '+(i+1)))));
+    await onImport({name:title,layers:r.layers,meta:r.meta,action:designer?mode.value:'replace'});toast('Imported '+r.layers.length+' editable cutout'+(r.layers.length===1?'':'s'))
+   }catch(e){status.textContent=e.message;busy=false;go.disabled=false}
+  }
+  const body=sheet('Import artwork or sheet',close,hint('Use a transparent PNG for the best results. You can also use a downloaded SVG or image. For a contact sheet, each piece must be inside its own equal-sized cell.'),
+    picker,btn('Choose image',()=>picker.click(),'primary wide'),fileLabel,el('div',{class:'studio-form'},field('Sheet layout',count),field('Artwork set name',name)),overview,
+    el('div',{class:'import-options'},el('label',null,auto,' Auto-align clear gaps in sheet'),el('label',null,remove,' Remove plain background if opaque'),field('Removal strength',tol)),hint('Background removal works best with plain white or solid backgrounds. Review the previews; printed pieces use a simplified cut boundary.'),
+    filterBox,thumbs,designer?field('Add or replace layers',mode):null,status,go,hint('These cutouts and their images are saved on this device. Use your existing editable stencil export or backup to share them. They are decorative cutouts, not a verified folding mechanism.'));
+  openModal(body);setStatus()
+ }
+ KS.studio={prompt,resources,importer,makePrompt,splitSheet,persistPieces,grid,gridLines,filterCutout,sourceURL,sources};
+})();
