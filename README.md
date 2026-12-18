@@ -1,2 +1,50 @@
-# Keepsake
-This is a gift card and pop-up card creator WebApp. You can print and share these cards digitally.
+# Keepsake | Pop-up card studio
+
+Release 3.0 · Always distribute this project as `keepsake.zip`.
+Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons and js directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
+
+## Make and send a card
+
+1. Choose **Create a pop-up**. Tap the title to edit. Choose **Inside**, tap the message, then tap **Done** after writing. Check **Back** too.
+2. In **Pop-up**, pick butterflies, lightning bugs, a storybook castle, hearts or a simple fold. Use **Design** to change the theme, illustrated panels and photo layouts. Tap **Preview → Open card**. The **Read** button enlarges the right page. A reduced-motion preference skips the first animation. Replay runs the effect.
+3. Choose **Send**. Photo-free cards with short enough links can be opened interactively. Pick Text, Email, Share where supported or Copy link. If the messaging app opens empty, paste the copied link. Check the recipient and message before sending. Anyone with the link can read it. The link carries a snapshot, so changes require a new link. Keep the app at the same address.
+4. For photos or longer messages, choose **Create animated GIF**, wait for it to finish and tap **Save or share GIF**. Attach it in Messages if needed. GIFs are 480 px square, use a limited palette and loop. They show the opening, then a close-up of the right page for folded cards. Use a PDF for fine details and the full outside back. Messaging apps may resize files, show a still frame or impose limits.
+5. For paper, use **Print** to make the main card. **Extras · Paper pop-up kit** makes a separate single-sided US Letter PDF with solid cut lines, dashed folds, glue labels, a scale check and assembly directions. Pick color or outline. Dry-fit one mount first. Fit as many as your card allows. A flat postcard needs a separate folded base.
+
+Projects and photos live in the browser on this device. Save exports before clearing browser data or changing site addresses. Opening a shared link does not import a project. The service worker caches app files after the first online visit. Some fonts need a connection on first use.
+
+The original editor is retained. New modules are js/art.js for illustrative drawing and js/pop.js for the motion, sharing and craft tools.
+
+## What it does
+- **Photos:** pick from your library, take one with the camera, paste a copied web image, or add one from an image link. New photos fill the empty spots automatically.
+- **Add more anywhere:** tap **＋ Photo** or **＋ Text** under the page to add as many pictures or text boxes as you like on any side (front, inside, back, collage page). Drag to move, use the corner dots to resize (⤡) and rotate (↻), or pinch to resize. Added photos can have no frame, a white border, an instant-photo frame, or rounded corners.
+- **Cut-outs:** transparent PNGs stay transparent (no white box). Any photo can use **✂︎ Remove background** to clear a white, plain or soft-gradient backdrop, with a strength slider and an option to also clear gaps inside the shape. The original stays in your library. On iPhone, for busy photos: long-press the subject in Photos → **Copy**, then **Paste** in Keepsake to use Apple's cut-out.
+- **Clean layouts:** added photos get no frame by default and their box fits the picture's shape. Frames: none, **sticker outline**, **soft shadow** (both follow the cut-out's shape), white border, instant photo. Items snap to the page/panel centers and line up with each other while you drag (pink guide lines).
+- **Edit on the page:** tap a spot to pick its photo, drag to reposition, pinch to zoom. You can also rotate it, switch between filling the spot and showing the whole photo, or add a filter (Vivid, Warm, Cool, B&W, Noir, Sepia, Fade). Tap any text to change the words, font, size, color, alignment and shadow.
+- **Collage:** 14 layouts (grids, mosaics, a photo-booth strip and scattered instant photos) on Letter, A4, 4×6, 5×7, 8×10 or 8×8 paper. You can set the spacing, margin, rounded corners, photo frames, background color and a title.
+- **Folded card:** half-fold (5½×8½, two pages printed double-sided) or quarter-fold (4¼×5½, one side of one sheet; the covers print upside down so they come out right after folding). Choose from multiple themes and front designs. The inside left can be illustrated, blank, a photo or a quote.
+- **Flat card / postcard:** 4×6 or 5×7, with a note or postcard back (stamp box and address lines). Print it on card-size paper or on Letter with cut marks.
+- **Photo prints:** fit as many 4×6, 5×7, 3½×5, wallet, 3×3 or 2×2 prints as possible on one sheet, with cut marks. The photos can be different or all the same.
+- **Print / export:** print directly, save or share a PDF at the exact paper size, or save JPEGs to Photos. The preview, PDF and printout all use the same drawing code, so the print matches what you see.
+- Undo, autosave, multiple projects and offline support (service worker).
+
+## Printing from iPhone
+- **Save / share PDF → Print** gives the most accurate size. In the printer options, set the paper size to match the project.
+- For 4×6 or 5×7 cards on photo paper, use **Save as images → Save Image**, then print from the Photos app on 4×6 paper.
+- **Double-sided (half-fold cards, postcard backs):** in the Print screen, choose **My printer prints both sides** (turn on Double-sided in Print Options) or **One side at a time** (print side 1, put the sheet back in the tray, then print side 2). If side 2 comes out upside down, flip the **Turn … upside-down** switch and print again. Quarter-fold cards need no double-sided printing.
+- Copying web images: in Safari, long-press a picture, tap **Copy**, then tap **Paste** in Keepsake. Many sites block direct downloads from image links, but copy & paste always works.
+
+## Files
+```
+index.html            app shell
+css/app.css           styles (phone layout plus a side panel on wide screens)
+js/templates.js       paper sizes, themes, layouts, how each project type is built
+js/render.js          canvas renderer used for the preview, PDF and printing
+js/store.js           IndexedDB storage, photo import/filters, minimal PDF writer
+js/app.js             UI: home, editor, gestures, panels, print/export
+sw.js                 network-first offline cache (bump CACHE after big changes)
+manifest.webmanifest  icons/   PWA install
+```
+
+**Adding a theme:** add an entry to `KS.THEMES` in `js/templates.js`.
+**Adding a collage layout:** add `{ id, p: [[x, y, w, h], ...] }` to `KS.LAYOUTS`, with values from 0 to 1 for a portrait page. Landscape is generated automatically.

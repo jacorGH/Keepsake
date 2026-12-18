@@ -1,0 +1,1091 @@
+/* Keepsake — app UI: home, editor, photo tray, design panel, text/photo editors, print & export. */
+(function () {
+  const KS = window.KS;
+  const $ = (s) => document.querySelector(s);
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'style') el.style.cssText = v;
+      else if (k === 'html') el.innerHTML = v;
+      else if (k === 'value') el.value = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    kids.flat(9).forEach((c) => { if (c == null || c === false) return; el.append(c.nodeType ? c : document.createTextNode(c)); });
+    return el;
+  }
+  const btn = (label, onclick, cls) => h('button', { class: 'btn ' + (cls || ''), onclick }, label);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const inch = (v) => (v === 0 ? '0' : v.toFixed(2).replace(/0$/, '') + '″');
+  const slug = (s) => (s || 'keepsake').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'keepsake';
+  const coarse = matchMedia('(pointer: coarse)').matches;
+
+  let toastT;
+  function toast(msg, ms) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => t.classList.remove('show'), ms || 2400);
+  }
+
+  const S = { project: null, built: null, surf: 0, sel: null, tab: 'photos', manage: false, dragInner: false, history: [], lastPush: { key: null, t: 0 } };
+
+  // ================= HOME =================
+  const TYPE_ICONS = {
+    collage: '<svg viewBox="0 0 48 48"><rect x="6" y="6" width="20" height="22" rx="2"/><rect x="28" y="6" width="14" height="10" rx="2"/><rect x="28" y="18" width="14" height="10" rx="2"/><rect x="6" y="30" width="36" height="12" rx="2"/></svg>',
+    card: '<svg viewBox="0 0 48 48"><path d="M8 10 L24 14 L24 42 L8 38 Z"/><path d="M24 14 L40 10 L40 38 L24 42 Z" opacity=".55"/></svg>',
+    flat: '<svg viewBox="0 0 48 48"><rect x="6" y="12" width="36" height="25" rx="2"/><rect x="31" y="16" width="7" height="8" rx="1" opacity=".5"/></svg>',
+    prints: '<svg viewBox="0 0 48 48"><rect x="7" y="6" width="15" height="20" rx="1.5"/><rect x="26" y="6" width="15" height="20" rx="1.5"/><rect x="7" y="29" width="15" height="13" rx="1.5" opacity=".55"/><rect x="26" y="29" width="15" height="13" rx="1.5" opacity=".55"/></svg>',
+  };
+
+  async function showHome() {
+    if (S.project) await saveNow();
+    S.project = null; S.built = null; S.sel = null;
+    KS.photos.clearCache();
+    $('#editor').classList.add('hidden');
+    $('#home').classList.remove('hidden');
+    const grid = $('#newGrid');
+    grid.innerHTML = '';
+    Object.entries(KS.TYPES).forEach(([k, t]) => grid.append(
+      h('button', { class: 'new-card', onclick: () => newProject(k) },
+        h('span', { class: 'new-ico', html: TYPE_ICONS[k] }),
+        h('span', { class: 'new-txt' }, h('b', null, t.label), h('small', null, t.blurb)))
+    ));
+    const list = (await KS.db.all('projects')).sort((a, b) => b.updated - a.updated);
+    const pl = $('#projectList');
+    pl.innerHTML = '';
+    if (!list.length) pl.append(h('p', { class: 'empty' }, 'No projects yet — pick one above to get started.'));
+    list.forEach((p) => pl.append(
+      h('div', { class: 'proj' },
+        h('button', { class: 'proj-open', onclick: () => openProject(p) },
+          h('span', { class: 'proj-thumb' }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : null),
+          h('span', { class: 'proj-meta' }, h('b', null, p.name), h('small', null, KS.TYPES[p.type].label + ' · ' + new Date(p.updated).toLocaleDateString()))),
+        h('div', { class: 'proj-actions' },
+          h('button', { class: 'mini', title: 'Duplicate', onclick: () => duplicate(p) }, 'Copy'),
+          h('button', { class: 'mini danger', title: 'Delete', onclick: () => delProject(p) }, 'Delete')))
+    ));
+  }
+
+  async function newProject(type,pop=false) {
+    const n = (await KS.db.all('projects')).filter((p) => p.type === type).length + 1;
+    const p = { id: 'j' + Date.now().toString(36), name: KS.TYPES[type].label + ' ' + n, type, settings: Object.assign({}, KS.DEFAULTS[type]), content: {}, updated: Date.now(), thumb: null };
+    if(pop)Object.assign(p.settings,{theme:'garden',insideLeft:'art',effect:'wings',front:'art'});
+    await KS.db.put('projects', p);
+    openProject(p);
+  }
+  async function duplicate(p) {
+    const c = JSON.parse(JSON.stringify(p));
+    c.id = 'j' + Date.now().toString(36); c.name = p.name + ' (copy)'; c.updated = Date.now();
+    await KS.db.put('projects', c);
+    showHome();
+  }
+  async function delProject(p) {
+    if (!confirm(`Delete “${p.name}”? Your photos stay in the library.`)) return;
+    await KS.db.del('projects', p.id);
+    showHome();
+  }
+
+  // ================= EDITOR =================
+  function openProject(p) {
+    S.project = p;
+    $('#send').hidden=$('[data-tab="pop"]').hidden=!['flat','card'].includes(p.type);
+    S.project.settings = Object.assign({}, KS.DEFAULTS[p.type], p.settings);
+    S.project.content = p.content || {};
+    S.project.extras = p.extras || {};
+    S.project.print = p.print || {};
+    S.history = []; S.surf = 0; S.sel = null; S.tab = p.settings.effect?'pop':'photos'; S.manage = false;
+    $('#home').classList.add('hidden');
+    $('#editor').classList.remove('hidden');
+    $('#projName').textContent = p.name;
+    updateUndo();
+    rebuild();
+    renderTabs();
+    renderDock();
+    resizeStage();
+  }
+
+  function rebuild() {
+    S.built = KS.build(S.project);
+    if (S.surf >= S.built.surfaces.length) S.surf = 0;
+  }
+  function changed(panel) {
+    rebuild();
+    if (S.sel && !selEl()) S.sel = null;
+    requestRender();
+    scheduleSave();
+    if (panel) { renderTabs(); renderDock(); }
+  }
+  const curSurf = () => S.built.surfaces[S.surf];
+  const selEl = () => (S.sel ? curSurf().elements.find((e) => e.role === S.sel) : null);
+  function content(role) { return S.project.content[role] || (S.project.content[role] = {}); }
+
+  // ---- history ----
+  function pushHistory(key) {
+    const now = Date.now();
+    if (key && S.lastPush.key === key && now - S.lastPush.t < 1200) { S.lastPush.t = now; return; }
+    S.history.push(JSON.stringify({ settings: S.project.settings, content: S.project.content, extras: S.project.extras }));
+    if (S.history.length > 80) S.history.shift();
+    S.lastPush = { key, t: now };
+    updateUndo();
+  }
+  function undo() {
+    const s = S.history.pop();
+    if (!s) return;
+    const o = JSON.parse(s);
+    S.project.settings = o.settings; S.project.content = o.content; S.project.extras = o.extras || {};
+    S.lastPush = { key: null, t: 0 };
+    updateUndo();
+    changed(true);
+  }
+  function updateUndo() { $('#btnUndo').disabled = !S.history.length; }
+
+  // ---- saving ----
+  let saveT, thumbT = 0;
+  function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
+  async function saveNow() {
+    clearTimeout(saveT);
+    if (!S.project) return;
+    S.project.updated = Date.now();
+    if (Date.now() - thumbT > 2500 || !S.project.thumb) { thumbT = Date.now(); S.project.thumb = makeThumb(); }
+    try { await KS.db.put('projects', S.project); } catch (e) { toast('Couldn’t save: ' + e.message); }
+  }
+  function makeThumb() {
+    try {
+      const sf = S.built.surfaces[0], s = 300 / Math.max(sf.w, sf.h);
+      const c = document.createElement('canvas');
+      c.width = Math.round(sf.w * s); c.height = Math.round(sf.h * s);
+      KS.drawSurface(c.getContext('2d'), sf, s, { preview: false, getImage: (id, f) => KS.photos.get(id, f) });
+      return c.toDataURL('image/jpeg', 0.75);
+    } catch (e) { return S.project.thumb || null; }
+  }
+
+  // ---- surface tabs ----
+  function renderTabs() {
+    const nav = $('#surfaceTabs');
+    nav.innerHTML = '';
+    const sf = S.built.surfaces;
+    nav.classList.toggle('hidden', sf.length < 2);
+    sf.forEach((s, i) => nav.append(h('button', { class: i === S.surf ? 'on' : '', onclick: () => { S.surf = i; S.sel = null; renderTabs(); renderDock(); resizeStage(); } }, s.label)));
+  }
+
+  // ================= STAGE / CANVAS =================
+  const canvas = $('#canvas'), ctx = canvas.getContext('2d');
+  let view = { s: 1, ox: 0, oy: 0, cw: 0, ch: 0, dpr: 1 }, rafId = 0;
+
+  function resizeStage() {
+    const st = $('#stage'), r = st.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    view.cw = r.width; view.ch = r.height; view.dpr = dpr;
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    requestRender();
+  }
+  function layoutView() {
+    const sf = curSurf(), pad = Math.min(22, view.cw * 0.05), bottom = 58;
+    const s = Math.min((view.cw - pad * 2) / sf.w, (view.ch - pad - bottom) / sf.h);
+    view.s = s; view.ox = (view.cw - sf.w * s) / 2; view.oy = pad + (view.ch - pad - bottom - sf.h * s) / 2;
+  }
+  function requestRender() { if (!rafId) rafId = requestAnimationFrame(draw); }
+  function draw() {
+    rafId = 0;
+    if (!S.built || !view.cw) return;
+    layoutView();
+    const sf = curSurf();
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.clearRect(0, 0, view.cw, view.ch);
+    ctx.save();
+    ctx.shadowColor = 'rgba(60,40,20,0.25)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(view.ox, view.oy, sf.w * view.s, sf.h * view.s);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(view.ox, view.oy);
+    ctx.beginPath(); ctx.rect(0, 0, sf.w * view.s, sf.h * view.s); ctx.clip();
+    KS.drawSurface(ctx, sf, view.s, { preview: true, sel: S.sel, getImage: (id, f) => KS.photos.get(id, f) });
+    // inside spread: show the fold line
+    if (S.project.type === 'card' && sf.key === 'inside') {
+      ctx.setLineDash([5, 5]); ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(sf.w * view.s / 2, 0); ctx.lineTo(sf.w * view.s / 2, sf.h * view.s); ctx.stroke();
+    }
+    if (S.guides && S.guides.length) {
+      ctx.save(); ctx.translate(view.ox, view.oy);
+      ctx.strokeStyle = '#e0436b'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      S.guides.forEach(([k, v]) => { if (k === 'x') { ctx.moveTo(v * view.s, 0); ctx.lineTo(v * view.s, sf.h * view.s); } else { ctx.moveTo(0, v * view.s); ctx.lineTo(sf.w * view.s, v * view.s); } });
+      ctx.stroke(); ctx.restore();
+    }
+    ctx.restore();
+    const se = selEl();
+    if (se && se.extra) drawHandles(se);
+  }
+  KS.photos.onload = () => { requestRender(); };
+
+  function toSurface(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left - view.ox) / view.s, y: (e.clientY - r.top - view.oy) / view.s, cx: e.clientX, cy: e.clientY };
+  }
+  function hits(pt) {
+    const out = [], els = curSurf().elements;
+    for (let i = els.length - 1; i >= 0; i--) {
+      const el = els[i];
+      if (!el.role || (el.type !== 'photo' && el.type !== 'text')) continue;
+      let dx = pt.x - (el.x + el.w / 2), dy = pt.y - (el.y + el.h / 2);
+      if (el.rot) { const a = (-el.rot * Math.PI) / 180; [dx, dy] = [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)]; }
+      if (Math.abs(dx) <= el.w / 2 && Math.abs(dy) <= el.h / 2) out.push(el);
+    }
+    return out;
+  }
+  const hasImg = (el) => el && el.type === 'photo' && el.photo && el.photo.id && KS.photos.has(el.photo.id);
+
+  // ---- added items (extras) ----
+  const itemOf = (role) => (S.project.extras[curSurf().key] || []).find((i) => 'x-' + i.id === role);
+  const HANDLE_PX = 22;
+  function localVec(el, pt) {
+    let dx = pt.x - (el.x + el.w / 2), dy = pt.y - (el.y + el.h / 2);
+    if (el.rot) { const a = (-el.rot * Math.PI) / 180; [dx, dy] = [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)]; }
+    return [dx, dy];
+  }
+  function handleAt(el, pt) {
+    if (!el || !el.extra) return null;
+    const [dx, dy] = localVec(el, pt), r = HANDLE_PX / view.s;
+    if (Math.hypot(dx - el.w / 2, dy - el.h / 2) <= r) return 'resize';
+    if (Math.hypot(dx - el.w / 2, dy + el.h / 2) <= r) return 'rotate';
+    return null;
+  }
+  function drawHandles(el) {
+    const s = view.s;
+    ctx.save();
+    ctx.translate(view.ox + (el.x + el.w / 2) * s, view.oy + (el.y + el.h / 2) * s);
+    if (el.rot) ctx.rotate((el.rot * Math.PI) / 180);
+    const w = el.w * s, hh = el.h * s;
+    const dot = (x, y, glyph) => {
+      ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 4; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.lineWidth = 2; ctx.strokeStyle = '#d4573b'; ctx.stroke();
+      ctx.fillStyle = '#d4573b'; ctx.font = '700 14px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(glyph, x, y + 1);
+    };
+    dot(w / 2, hh / 2, '⤡');
+    dot(w / 2, -hh / 2, '↻');
+    ctx.restore();
+  }
+  function setItem(role, props, textScale) {
+    const it = itemOf(role);
+    if (!it) return;
+    Object.assign(it, props);
+    if (textScale) { const c = content(role); c.style = Object.assign({}, c.style, { size: Math.max(5, Math.round(textScale * 10) / 10) }); }
+    changed(false);
+  }
+  function addExtra(type) {
+    const sf = curSurf();
+    pushHistory();
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    let cx = 0.5;
+    if (S.project.type === 'card' && sf.key === 'inside') cx = S.project.settings.insideLeft === 'blank' ? 0.25 : 0.75;
+    const mn = Math.min(sf.w, sf.h);
+    let w, h;
+    if (type === 'photo') { w = mn * 0.45; h = w * 1.2; }
+    else { w = Math.min(sf.key === 'inside' ? sf.w * 0.42 : sf.w * 0.8, mn * 0.85); h = mn * 0.16; }
+    const n = (S.project.extras[sf.key] || []).length % 5, nudge = (n - 2) * 0.045;
+    (S.project.extras[sf.key] = S.project.extras[sf.key] || []).push({ id, type, fx: cx + nudge * 0.6 - w / sf.w / 2, fy: (type === 'text' ? 0.8 : 0.5) + nudge - h / sf.h / 2, fw: w / sf.w, fh: h / sf.h, rot: 0 });
+    const role = 'x-' + id;
+    if (type === 'text') content(role).text = 'Your text here', content(role).style = { size: Math.round(mn * 72 * 0.07) };
+    else content(role).style = { frame: 'none' };
+    S.sel = role;
+    changed(true);
+    toast(type === 'photo' ? 'Pick a photo for it — drag to move, use the corner dots to resize & rotate' : 'Type your text below — drag the box to move it', 3200);
+  }
+  function dupExtra(el) {
+    const it = itemOf(el.role);
+    pushHistory();
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const n = Object.assign({}, it, { id, fx: it.fx + 0.04, fy: it.fy + 0.04 });
+    S.project.extras[curSurf().key].push(n);
+    S.project.content['x-' + id] = JSON.parse(JSON.stringify(S.project.content[el.role] || {}));
+    S.sel = 'x-' + id;
+    changed(true);
+  }
+  function delExtra(el) {
+    pushHistory();
+    const arr = S.project.extras[curSurf().key];
+    arr.splice(arr.findIndex((i) => 'x-' + i.id === el.role), 1);
+    delete S.project.content[el.role];
+    S.sel = null;
+    changed(true);
+  }
+  function layerExtra(el, dir) {
+    const arr = S.project.extras[curSurf().key], i = arr.findIndex((x) => 'x-' + x.id === el.role), j = i + dir;
+    if (j < 0 || j >= arr.length) { toast(dir > 0 ? 'Already on top' : 'Already at the back of the added items'); return; }
+    pushHistory();
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    changed(false);
+  }
+  const extraActions = (el) => h('div', { class: 'btn-row' },
+    btn('Duplicate', () => dupExtra(el)), btn('Forward', () => layerExtra(el, 1)), btn('Backward', () => layerExtra(el, -1)), btn('Delete', () => delExtra(el), 'danger'));
+
+  const pointers = new Map();
+  let gest = null;
+  const dragsInner = (el) => el && el.extra && el.type === 'photo' && hasImg(el) && S.dragInner && S.sel === el.role;
+  function select(role) { if (S.sel !== role) { S.sel = role; renderDock(); } }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!S.built) return;
+    canvas.setPointerCapture(e.pointerId);
+    const pt = toSurface(e);
+    pointers.set(e.pointerId, pt);
+    if (pointers.size === 1) {
+      const sel = selEl(), hnd = handleAt(sel, pt), hs = hits(pt);
+      const top = hnd ? sel : hs[0] || null;
+      gest = { type: 'tap', start: pt, top, handle: hnd, moved: false, photo: top && top.extra ? (dragsInner(top) ? top : null) : hs.find((x) => hasImg(x) && !x.extra) || null };
+    } else if (pointers.size === 2 && gest) {
+      const [a, b] = [...pointers.values()];
+      gest.d0 = Math.hypot(a.cx - b.cx, a.cy - b.cy) || 1;
+      const t = gest.top;
+      if (t && t.extra && !dragsInner(t)) {
+        gest.type = 'pinchEl'; gest.it0 = Object.assign({}, itemOf(t.role)); gest.size0 = t.size;
+        select(t.role);
+      } else if (gest.photo) {
+        gest.type = 'pinch'; gest.z0 = gest.photo.photo.zoom || 1;
+      } else return;
+      pushHistory('pinch' + Date.now());
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId) || !gest) return;
+    const pt = toSurface(e);
+    pointers.set(e.pointerId, pt);
+    const sf = curSurf();
+    if ((gest.type === 'pinch' || gest.type === 'pinchEl') && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const k = Math.hypot(a.cx - b.cx, a.cy - b.cy) / gest.d0;
+      if (gest.type === 'pinch') setPhotoProp(gest.photo.role, { zoom: clamp(gest.z0 * k, 1, 5) });
+      else {
+        const o = gest.it0, fw = Math.max(0.03, o.fw * k), fh = Math.max(0.03, o.fh * k);
+        setItem(gest.top.role, { fw, fh, fx: o.fx + o.fw / 2 - fw / 2, fy: o.fy + o.fh / 2 - fh / 2 }, gest.top.type === 'text' ? gest.size0 * k : 0);
+      }
+      return;
+    }
+    if (gest.type === 'tap' && Math.hypot(pt.cx - gest.start.cx, pt.cy - gest.start.cy) > 6) {
+      gest.moved = true;
+      const t = gest.top;
+      if (gest.handle) {
+        gest.type = gest.handle; gest.it0 = Object.assign({}, itemOf(t.role)); gest.size0 = t.size; gest.el0 = t;
+        pushHistory();
+      } else if (t && t.extra && !dragsInner(t)) {
+        gest.type = 'move'; gest.it0 = Object.assign({}, itemOf(t.role));
+        pushHistory(); select(t.role);
+      } else if (gest.photo) {
+        gest.type = 'pan';
+        const p = gest.photo.photo;
+        gest.p0 = { px: p.px || 0, py: p.py || 0 };
+        pushHistory('pan' + Date.now());
+        select(gest.photo.role);
+      }
+    }
+    if (gest.type === 'move') {
+      const o = gest.it0, w = o.fw * sf.w, hh = o.fh * sf.h, thr = 9 / view.s;
+      let cx = (o.fx + (pt.x - gest.start.x) / sf.w) * sf.w + w / 2, cy = (o.fy + (pt.y - gest.start.y) / sf.h) * sf.h + hh / 2;
+      // snap centers to the page/panel middles and to other items' centers
+      const gx = [sf.w / 2], gy = [sf.h / 2];
+      if (S.project.type === 'card' && sf.key === 'inside') gx.push(sf.w / 4, (sf.w * 3) / 4);
+      sf.elements.forEach((e) => { if (e.role && e.role !== gest.top.role && (e.type === 'photo' || e.type === 'text')) { gx.push(e.x + e.w / 2); gy.push(e.y + e.h / 2); } });
+      S.guides = [];
+      const bx = gx.reduce((best, g) => (Math.abs(cx - g) < Math.abs(cx - best) ? g : best), Infinity);
+      const by = gy.reduce((best, g) => (Math.abs(cy - g) < Math.abs(cy - best) ? g : best), Infinity);
+      if (Math.abs(cx - bx) < thr) { cx = bx; S.guides.push(['x', bx]); }
+      if (Math.abs(cy - by) < thr) { cy = by; S.guides.push(['y', by]); }
+      setItem(gest.top.role, { fx: (cx - w / 2) / sf.w, fy: (cy - hh / 2) / sf.h });
+    } else if (gest.type === 'resize') {
+      const o = gest.it0, el = gest.el0;
+      const [lx, ly] = localVec(el, pt);
+      const w = Math.max(0.3, Math.abs(lx) * 2), hh = Math.max(0.25, Math.abs(ly) * 2);
+      const cx = (o.fx + o.fw / 2) * sf.w, cy = (o.fy + o.fh / 2) * sf.h;
+      setItem(el.role, { fw: w / sf.w, fh: hh / sf.h, fx: (cx - w / 2) / sf.w, fy: (cy - hh / 2) / sf.h }, el.type === 'text' ? gest.size0 * (hh / el.h) : 0);
+    } else if (gest.type === 'rotate') {
+      const el = gest.el0, cx = el.x + el.w / 2, cy = el.y + el.h / 2;
+      const base = (Math.atan2(-el.h / 2, el.w / 2) * 180) / Math.PI;
+      let r = (Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI - base;
+      r = ((r + 540) % 360) - 180;
+      const snap = Math.round(r / 90) * 90;
+      if (Math.abs(r - snap) < 5) r = snap;
+      setItem(el.role, { rot: Math.round(r * 10) / 10 });
+    } else if (gest.type === 'pan') {
+      let dx = pt.x - gest.start.x, dy = pt.y - gest.start.y;
+      const el = gest.photo;
+      if (el.rot) { const a = (-el.rot * Math.PI) / 180; [dx, dy] = [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)]; }
+      const ph = (content(el.role).photo) || el.photo;
+      const m = KS.photos.meta.get(ph.id), g = KS.photoGeom(Object.assign({}, el, { photo: ph }), m.w, m.h);
+      const px = g.ox > 0.001 ? clamp(gest.p0.px + dx / g.ox, -1, 1) : 0;
+      const py = g.oy > 0.001 ? clamp(gest.p0.py + dy / g.oy, -1, 1) : 0;
+      setPhotoProp(el.role, { px, py });
+    }
+  });
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (gest && gest.type === 'tap' && !gest.moved && pointers.size === 0 && !gest.handle) {
+      const el = gest.top;
+      S.sel = el ? el.role : null;
+      renderDock();
+      requestRender();
+    }
+    if (pointers.size === 0) { gest = null; if (S.guides && S.guides.length) { S.guides = []; requestRender(); } }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', (e) => {
+    const hs = hits(toSurface(e)), el = hs.find(hasImg);
+    if (!el) return;
+    e.preventDefault();
+    pushHistory('wheel-' + el.role);
+    setPhotoProp(el.role, { zoom: clamp((el.photo.zoom || 1) * Math.exp(-e.deltaY * 0.002), 1, 5) });
+  }, { passive: false });
+
+  function setPhotoProp(role, props) {
+    const c = content(role);
+    if (!c.photo) return;
+    c.photo = Object.assign({}, c.photo, props);
+    changed(false);
+    if (props.zoom != null) { const z = $('#zoomRange'); if (z) z.value = props.zoom; }
+  }
+
+  // ================= PHOTOS =================
+  function usedIds() {
+    const set = new Set();
+    S.built.surfaces.forEach((sf) => sf.elements.forEach((el) => { if (el.photo && el.photo.id) set.add(el.photo.id); }));
+    return set;
+  }
+  function emptySlots() {
+    const order = [S.surf, ...S.built.surfaces.map((_, i) => i).filter((i) => i !== S.surf)];
+    const roles = [];
+    order.forEach((i) => S.built.surfaces[i].elements.forEach((el) => {
+      if (el.type === 'photo' && el.role && !hasImg(el) && !roles.includes(el.role)) roles.push(el.role);
+    }));
+    return roles;
+  }
+  const newPhoto = (id) => ({ id, zoom: 1, px: 0, py: 0, r: 0, filter: 'none', fit: 'cover' });
+  function assign(role, id) {
+    const m = KS.photos.meta.get(id), p = newPhoto(id);
+    if (m && m.alpha && !role.startsWith('x-')) p.fit = 'contain';
+    content(role).photo = p;
+    if (role.startsWith('x-') && m) fitItemToPhoto(role, m);
+  }
+  // Make an added photo's box match the picture's shape (same area, same center).
+  function fitItemToPhoto(role, m) {
+    for (const sf of S.built.surfaces) {
+      const it = (S.project.extras[sf.key] || []).find((i) => 'x-' + i.id === role);
+      if (!it) continue;
+      if (((content(role).style || {}).frame) === 'polaroid') return;
+      const cx = (it.fx + it.fw / 2) * sf.w, cy = (it.fy + it.fh / 2) * sf.h, ar = m.w / m.h;
+      let w = Math.sqrt(it.fw * sf.w * it.fh * sf.h * ar), hh = w / ar;
+      const k = Math.min(1, (sf.w * 0.9) / w, (sf.h * 0.9) / hh);
+      w *= k; hh *= k;
+      Object.assign(it, { fw: w / sf.w, fh: hh / sf.h, fx: (cx - w / 2) / sf.w, fy: (cy - hh / 2) / sf.h });
+      return;
+    }
+  }
+
+  function pickPhoto(id) {
+    const el = selEl();
+    if (el && el.type === 'photo') { pushHistory(); assign(el.role, id); changed(true); return; }
+    const slots = emptySlots();
+    if (slots.length) { pushHistory(); assign(slots[0], id); changed(true); return; }
+    toast('Tap a photo spot on the page first, then pick a photo to put there.');
+  }
+  function fillSlots(ids) {
+    if (!ids.length) return 0;
+    const el = selEl();
+    pushHistory();
+    let n = 0;
+    if (el && el.type === 'photo' && ids.length === 1) { assign(el.role, ids[0]); n = 1; }
+    else {
+      const slots = emptySlots();
+      ids.forEach((id, i) => { if (slots[i]) { assign(slots[i], id); n++; } });
+    }
+    changed(true);
+    return n;
+  }
+  function autoFill() {
+    const used = usedIds();
+    const ids = KS.photos.list().map((m) => m.id).filter((id) => !used.has(id));
+    if (!emptySlots().length) { toast('Every spot already has a photo.'); return; }
+    if (!ids.length) { toast('Add some photos first.'); return; }
+    S.sel = null;
+    fillSlots(ids);
+  }
+
+  async function importBlobs(blobs) {
+    blobs = [...blobs].filter((b) => !b.type || b.type.startsWith('image/'));
+    if (!blobs.length) return;
+    const ids = [];
+    for (let i = 0; i < blobs.length; i++) {
+      toast(blobs.length > 1 ? `Adding photo ${i + 1} of ${blobs.length}…` : 'Adding photo…', 60000);
+      try { ids.push((await KS.photos.import(blobs[i])).id); } catch (e) { toast(e.message || 'Couldn’t add that photo'); }
+    }
+    if (!S.project) return;
+    const placed = fillSlots(ids);
+    toast(placed ? `Added ${ids.length} photo${ids.length > 1 ? 's' : ''}` : `Added to your photos — tap a spot, then a photo`);
+    renderDock();
+  }
+
+  async function pasteImage() {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) throw new Error('nope');
+      const items = await navigator.clipboard.read();
+      const blobs = [];
+      for (const it of items) {
+        const t = it.types.find((x) => x.startsWith('image/'));
+        if (t) blobs.push(await it.getType(t));
+      }
+      if (!blobs.length) { toast('No image on the clipboard. Long-press a picture and choose “Copy”.', 3500); return; }
+      importBlobs(blobs);
+    } catch (e) {
+      toast('Couldn’t read the clipboard here. Save the image to Photos and add it from your library.', 4000);
+    }
+  }
+
+  async function deletePhoto(id) {
+    if (!confirm('Remove this photo from your library? It will be removed from any project using it.')) return;
+    await KS.photos.remove(id);
+    changed(true);
+  }
+
+  function webModal() {
+    const input = h('input', { type: 'url', placeholder: 'https://… image link', autocapitalize: 'off', autocorrect: 'off', inputmode: 'url' });
+    const status = h('p', { class: 'hint' });
+    const q = h('input', { type: 'search', placeholder: 'Search for… (e.g. “sunflowers”)' });
+    const go = async () => {
+      const url = input.value.trim();
+      if (!/^https?:\/\//i.test(url)) { status.textContent = 'Paste a full link starting with https://'; return; }
+      status.textContent = 'Downloading…';
+      try {
+        const r = await fetch(url, { mode: 'cors' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const b = await r.blob();
+        if (!b.type.startsWith('image/')) throw new Error('not an image');
+        closeModal();
+        importBlobs([b]);
+      } catch (e) {
+        status.innerHTML = 'That site won’t let other apps download its pictures. Instead: open the picture, <b>long-press → Copy</b>, then come back and tap <b>Paste</b>. (Or “Save to Photos” and add it from your library.)';
+      }
+    };
+    const search = (base) => { const t = q.value.trim(); window.open(base + encodeURIComponent(t || 'photo'), '_blank'); };
+    openModal(h('div', { class: 'sheet' },
+      h('div', { class: 'sheet-head' }, h('h3', null, 'Photos from the internet'), h('button', { class: 'icon-btn', onclick: closeModal }, '✕')),
+      h('div', { class: 'field' }, h('label', null, 'Find a picture'), q,
+        h('div', { class: 'btn-row' }, btn('Google Images', () => search('https://www.google.com/search?tbm=isch&q=')), btn('Unsplash (free)', () => search('https://unsplash.com/s/photos/')), btn('Pexels (free)', () => search('https://www.pexels.com/search/')))),
+      h('ol', { class: 'steps' },
+        h('li', null, 'Open the picture you like.'),
+        h('li', null, 'Long-press it and choose ', h('b', null, 'Copy'), '.'),
+        h('li', null, 'Come back here and tap ', h('b', null, 'Paste image'), '.')),
+      btn('Paste image', () => { closeModal(); pasteImage(); }, 'primary wide'),
+      h('div', { class: 'field' }, h('label', null, 'Or paste an image link'), input, btn('Add from link', go, 'wide')),
+      status,
+      h('p', { class: 'fine' }, 'Only use pictures you have permission to print.')));
+  }
+
+  // ================= DOCK =================
+  function renderDock() {
+    const body = $('#dockBody');
+    body.innerHTML = '';
+    const el = selEl();
+    $('#dockTabs').classList.toggle('hidden', !!el);
+    document.querySelectorAll('#dockTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+    if (el && el.type === 'photo') body.append(photoEditor(el));
+    else if (el && el.type === 'text') body.append(textEditor(el));
+    else if (S.tab === 'photos') body.append(photosPanel());
+    else if(S.tab==='pop')body.append(pop.panel()); else body.append(designPanel());
+  }
+
+  function tray(onPick, opts) {
+    const used = usedIds(), list = KS.photos.list();
+    const wrap = h('div', { class: 'tray' + (opts && opts.manage ? ' manage' : '') });
+    wrap.append(h('button', { class: 'thumb add', onclick: () => $('#fileInput').click(), title: 'Add photos' }, '+'));
+    list.forEach((m) => wrap.append(
+      h('button', { class: 'thumb' + (used.has(m.id) ? ' used' : '') + (m.alpha ? ' alpha' : ''), onclick: () => (opts && opts.manage ? deletePhoto(m.id) : onPick(m.id)) },
+        h('img', { src: KS.photos.thumbURL(m.id), alt: '', loading: 'lazy' }),
+        opts && opts.manage ? h('span', { class: 'x' }, '×') : null)));
+    return wrap;
+  }
+
+  function photosPanel() {
+    const n = KS.photos.list().length, empties = emptySlots().length;
+    return h('div', { class: 'panel' },
+      h('div', { class: 'btn-row scroll' },
+        btn('＋ Photo library', () => $('#fileInput').click(), 'primary'),
+        btn('Camera', () => $('#camInput').click()),
+        btn('Paste', pasteImage),
+        btn('From web', webModal),
+        n ? btn('Auto-fill', autoFill) : null,
+        n ? btn(S.manage ? 'Done' : 'Manage', () => { S.manage = !S.manage; renderDock(); }, S.manage ? 'on' : '') : null),
+      n ? tray(pickPhoto, { manage: S.manage }) : h('div', { class: 'empty-tray' }, 'Add photos from your phone, camera, or the web. They’ll drop into the empty spots automatically.'),
+      h('p', { class: 'hint' }, S.manage ? 'Tap a photo to remove it from your library.' :
+        empties ? `${empties} empty spot${empties > 1 ? 's' : ''}. Tap a photo to fill the next one, or tap a spot on the page first to choose where it goes.` :
+          'Tap a photo on the page to adjust or replace it. Want more pictures? Tap ＋ Photo on the page.'));
+  }
+
+  // ---- design panel (schema-driven) ----
+  const SCHEMA = {
+    collage: [
+      { k: 'paper', label: 'Paper size', type: 'chips', opts: () => ['letter', 'a4', '4x6', '5x7', '8x10', 'sq8'].map((k) => [k, KS.PAPERS[k].label]) },
+      { k: 'orient', label: 'Orientation', type: 'chips', opts: [['portrait', 'Portrait'], ['landscape', 'Landscape']], hide: (s) => s.paper === 'sq8' },
+      { k: 'layout', label: 'Layout', type: 'layouts' },
+      { k: 'gap', label: 'Spacing', type: 'range', min: 0, max: 0.5, step: 0.02, fmt: inch, hide: (s) => s.layout === 'scatter' },
+      { k: 'margin', label: 'Outer margin', type: 'range', min: 0, max: 1, step: 0.05, fmt: inch },
+      { k: 'radius', label: 'Rounded corners', type: 'range', min: 0, max: 0.6, step: 0.02, fmt: inch, hide: (s) => s.layout === 'scatter' || s.frame === 'polaroid' },
+      { k: 'frame', label: 'Photo frame', type: 'chips', opts: [['none', 'None'], ['border', 'White border'], ['polaroid', 'Instant photo']], hide: (s) => s.layout === 'scatter' },
+      { k: 'bg', label: 'Background', type: 'color' },
+      { k: 'title', label: 'Title', type: 'toggle' },
+      { k: 'theme', label: 'Title style', type: 'themes', hide: (s) => !s.title },
+    ],
+    card: [
+      { k: 'fold', label: 'Card type', type: 'chips', opts: [['half', 'Half-fold · 5½×8½ (2 pages)'], ['quarter', 'Quarter-fold · 4¼×5½ (1 page)']] },
+      { k: 'theme', label: 'Theme', type: 'themes' },
+      { k: 'front', label: 'Front design', type: 'chips', opts: [['art','Illustrated'],['full', 'Full photo'], ['framed', 'Framed photo'], ['trio', '3 photos'], ['text', 'Text only']] },
+      { k: 'insideLeft', label: 'Inside left', type: 'chips', opts: [['art','Illustrated'],['blank', 'Blank'], ['photo', 'Photo'], ['quote', 'Quote']] },
+      { k: 'paper', label: 'Paper', type: 'chips', opts: [['letter', 'Letter'], ['a4', 'A4']] },
+      { k: 'guides', label: 'Fold marks', type: 'toggle' },
+    ],
+    flat: [
+      { k: 'size', label: 'Size', type: 'chips', opts: [['4x6', '4×6'], ['5x7', '5×7']] },
+      { k: 'orient', label: 'Orientation', type: 'chips', opts: [['portrait', 'Portrait'], ['landscape', 'Landscape']] },
+      { k: 'theme', label: 'Theme', type: 'themes' },
+      { k: 'front', label: 'Front design', type: 'chips', opts: [['art','Illustrated'],['full', 'Full photo'], ['clean', 'Photo only'], ['framed', 'Framed photo'], ['trio', '3 photos'], ['text', 'Text only']] },
+      { k: 'back', label: 'Back', type: 'chips', opts: [['none', 'None'], ['note', 'Note'], ['postcard', 'Postcard']] },
+      { k: 'printOn', label: 'Print on', type: 'chips', opts: [['exact', 'Card-size paper'], ['letter', 'Letter + cut marks']] },
+    ],
+    prints: [
+      { k: 'size', label: 'Print size', type: 'chips', opts: () => Object.entries(KS.PRINT_SIZES).map(([k, v]) => [k, v[2]]) },
+      { k: 'paper', label: 'Paper', type: 'chips', opts: [['letter', 'Letter'], ['a4', 'A4']] },
+      { k: 'mode', label: 'Photos', type: 'chips', opts: [['different', 'Different photos'], ['repeat', 'Same photo repeated']] },
+      { k: 'border', label: 'White border', type: 'toggle' },
+      { k: 'cut', label: 'Cut marks', type: 'toggle' },
+    ],
+  };
+  const SWATCHES = ['#ffffff', '#f7f1e6', '#f3e3d3', '#f8e1e4', '#dfe8dc', '#dde9f3', '#c9a77c', '#2b2b2b', '#111111'];
+
+  function setSetting(k, v, live) {
+    pushHistory(live ? 'set-' + k : null);
+    S.project.settings[k] = v;
+    changed(!live);
+  }
+
+  function layoutSVG(L, orient) {
+    const land = orient === 'landscape', W = land ? 40 : 30, H = land ? 30 : 40;
+    let inner = '';
+    if (L.scatter) {
+      let items = L.scatter;
+      if (land) items = items.map(([cx, cy, sz, r]) => [cy, cx, sz, r]);
+      const mn = Math.min(W, H);
+      items.forEach(([cx, cy, sz, r]) => {
+        const w = sz * mn * 0.9, hh = w * 1.18;
+        const x = clamp(cx * W - w / 2, 1, W - w - 1), y = clamp(cy * H - hh / 2, 1, H - hh - 1);
+        inner += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" transform="rotate(${r} ${x + w / 2} ${y + hh / 2})" class="pol"/>`;
+      });
+    } else {
+      KS.layoutRects(L, orient).forEach((r) => { inner += `<rect x="${r[0] * W + 1}" y="${r[1] * H + 1}" width="${r[2] * W - 2}" height="${r[3] * H - 2}" rx="1"/>`; });
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${inner}</svg>`;
+  }
+
+  function control(def, s) {
+    const cur = s[def.k];
+    const row = h('div', { class: 'field' });
+    const label = h('label', null, def.label);
+    row.append(label);
+    if (def.type === 'chips') {
+      const opts = typeof def.opts === 'function' ? def.opts() : def.opts;
+      row.append(h('div', { class: 'chips' }, opts.map(([v, l]) => h('button', { class: 'chip' + (cur === v ? ' on' : ''), onclick: () => setSetting(def.k, v) }, l))));
+    } else if (def.type === 'range') {
+      const val = h('span', { class: 'val' }, def.fmt ? def.fmt(cur) : cur);
+      label.append(val);
+      row.append(h('input', { type: 'range', min: def.min, max: def.max, step: def.step, value: cur, oninput: (e) => { const v = parseFloat(e.target.value); val.textContent = def.fmt ? def.fmt(v) : v; setSetting(def.k, v, true); } }));
+    } else if (def.type === 'toggle') {
+      row.classList.add('inline');
+      row.append(h('button', { class: 'switch' + (cur ? ' on' : ''), role: 'switch', 'aria-checked': cur ? 'true' : 'false', onclick: () => setSetting(def.k, !cur) }, h('i')));
+    } else if (def.type === 'color') {
+      row.append(h('div', { class: 'swatches' },
+        SWATCHES.map((c) => h('button', { class: 'sw' + (cur === c ? ' on' : ''), style: `background:${c}`, 'aria-label': c, onclick: () => setSetting(def.k, c) })),
+        h('label', { class: 'sw custom', title: 'Custom color' }, h('input', { type: 'color', value: cur, onchange: (e) => setSetting(def.k, e.target.value) }))));
+    } else if (def.type === 'layouts') {
+      const orient = s.paper === 'sq8' ? 'portrait' : s.orient;
+      row.append(h('div', { class: 'layouts' }, KS.LAYOUTS.map((L) => h('button', { class: 'lay' + (cur === L.id ? ' on' : ''), onclick: () => setSetting('layout', L.id), html: layoutSVG(L, orient) + `<small>${KS.layoutCount(L)}</small>` }))));
+    } else if (def.type === 'themes') {
+      row.append(h('div', { class: 'chips' }, Object.entries(KS.THEMES).map(([k, t]) => h('button', {
+        class: 'chip theme' + (cur === k ? ' on' : ''), onclick: () => setSetting('theme', k),
+        style: `font-family:'${t.title.font}';font-weight:${t.title.weight};${t.title.italic ? 'font-style:italic;' : ''}background:${t.bg};color:${t.ink};border-color:${cur === k ? t.accent : ''}`,
+      }, t.label))));
+    }
+    return row;
+  }
+
+  function designPanel() {
+    const s = S.project.settings;
+    return h('div', { class: 'panel' }, SCHEMA[S.project.type].filter((d) => !(d.hide && d.hide(s))).map((d) => control(d, s)),
+      h('p', { class: 'hint' }, 'Tap any text on the page to edit it.'));
+  }
+
+  // ---- photo editor ----
+  function photoEditor(el) {
+    const ph = el.photo, ok = hasImg(el);
+    const head = h('div', { class: 'ed-sub' }, h('b', null, ok ? 'Photo' : 'Choose a photo for this spot'), btn('Done', () => { S.sel = null; renderDock(); requestRender(); }, 'primary small'));
+    if (!ok) {
+      return h('div', { class: 'panel' }, head,
+        h('div', { class: 'btn-row scroll' }, btn('＋ Library', () => $('#fileInput').click(), 'primary'), btn('Camera', () => $('#camInput').click()), btn('Paste', pasteImage), btn('From web', webModal)),
+        KS.photos.list().length ? tray(pickPhoto) : h('div', { class: 'empty-tray' }, 'No photos yet — add some above.'),
+        el.extra ? extraActions(el) : null);
+    }
+    const upd = (props, key) => { pushHistory(key); setPhotoProp(el.role, props); };
+    const zoom = h('input', { id: 'zoomRange', type: 'range', min: 1, max: 5, step: 0.01, value: ph.zoom || 1, oninput: (e) => upd({ zoom: parseFloat(e.target.value) }, 'zoom-' + el.role) });
+    const filt = KS.photos.thumbURL(ph.id);
+    return h('div', { class: 'panel' }, head,
+      h('div', { class: 'field' }, h('label', null, 'Zoom'), zoom),
+      h('div', { class: 'btn-row scroll' },
+        btn('Rotate ⟳', () => { upd({ r: ((ph.r || 0) + 90) % 360, px: 0, py: 0 }); }),
+        btn(ph.fit === 'contain' ? 'Fill spot' : 'Fit whole photo', () => { upd({ fit: ph.fit === 'contain' ? 'cover' : 'contain', px: 0, py: 0 }); renderDock(); }),
+        btn('✂︎ Remove background', () => cutoutModal(el), 'primary'),
+        btn('Center', () => upd({ zoom: 1, px: 0, py: 0 })),
+        btn('Remove', () => { pushHistory(); delete content(el.role).photo; changed(true); }, 'danger')),
+      h('div', { class: 'field' }, h('label', null, 'Filter'),
+        h('div', { class: 'filters' }, KS.FILTERS.map(([k, l, css]) => h('button', { class: 'filt' + ((ph.filter || 'none') === k ? ' on' : ''), onclick: () => { upd({ filter: k }); renderDock(); } },
+          h('img', { src: filt, alt: '', style: css ? `filter:${css}` : '' }), h('small', null, l))))),
+      el.extra ? extraPhotoControls(el) : null,
+      h('div', { class: 'field' }, h('label', null, 'Replace with'), tray((id) => { pushHistory(); assign(el.role, id); changed(true); })),
+      h('p', { class: 'hint' }, el.extra ? 'Drag to move. Corner dots: ⤡ resize, ↻ rotate. Pinch to resize.' : 'Drag the photo on the page to reposition. Pinch to zoom.'));
+  }
+
+
+  function extraPhotoControls(el) {
+    const c = content(el.role);
+    const setS = (k, v, live) => { pushHistory(live ? 'xs-' + k + el.role : null); c.style = Object.assign({}, c.style, { [k]: v }); changed(!live); };
+    const rv = h('span', { class: 'val' }, inch(el.radius || 0));
+    return h('div', null,
+      h('div', { class: 'field' }, h('label', null, 'Dragging moves'),
+        h('div', { class: 'chips' }, [[false, 'The whole picture'], [true, 'Photo inside its frame']].map(([v, l]) => h('button', { class: 'chip' + (S.dragInner === v ? ' on' : ''), onclick: () => { S.dragInner = v; renderDock(); } }, l)))),
+      h('div', { class: 'field' }, h('label', null, 'Frame'),
+        h('div', { class: 'chips' }, [['none', 'None'], ['sticker', 'Sticker outline'], ['shadow', 'Soft shadow'], ['border', 'White border'], ['polaroid', 'Instant photo']].map(([v, l]) => h('button', { class: 'chip' + ((el.frame || 'none') === v ? ' on' : ''), onclick: () => setS('frame', v) }, l)))),
+      !['polaroid', 'sticker', 'shadow'].includes(el.frame) || KS.photos.meta.get(el.photo && el.photo.id)?.alpha === false ? h('div', { class: 'field' }, h('label', null, 'Rounded corners', rv),
+        h('input', { type: 'range', min: 0, max: 1.5, step: 0.02, value: el.radius || 0, oninput: (e) => { const v = parseFloat(e.target.value); rv.textContent = inch(v); setS('radius', v, true); } })) : null,
+      extraActions(el));
+  }
+
+  // ---- background remover ----
+  async function cutoutModal(el) {
+    const id = el.photo.id, role = el.role;
+    const cv = h('canvas', { class: 'cut-view' });
+    const status = h('p', { class: 'hint' }, 'Loading…');
+    let tol = 38, enclosed = false, src = null, t = 0;
+    const run = () => {
+      if (!src) return;
+      const out = KS.removeBackground(src, tol, enclosed);
+      const k = Math.min(1, 300 / Math.max(out.width, out.height));
+      cv.width = Math.round(out.width * k * 2); cv.height = Math.round(out.height * k * 2);
+      cv.style.width = Math.round(out.width * k) + 'px'; cv.style.height = Math.round(out.height * k) + 'px';
+      cv.getContext('2d').drawImage(out, 0, 0, cv.width, cv.height);
+      out.width = out.height = 0;
+      status.textContent = 'Checkered areas will be see-through.';
+    };
+    const later = () => { clearTimeout(t); t = setTimeout(run, 60); };
+    const tv = h('span', { class: 'val' }, 'Medium');
+    const label = (v) => (v < 25 ? 'Gentle' : v < 55 ? 'Medium' : v < 85 ? 'Strong' : 'Very strong');
+    const apply = btn('Use this cut-out', async () => {
+      apply.disabled = true; status.textContent = 'Cutting out at full size…';
+      await new Promise((r) => setTimeout(r, 30));
+      try {
+        const full = await KS.photos.loadScaled(id, 'none', 2400);
+        const out = KS.removeBackground(full, tol, enclosed);
+        full.width = full.height = 0;
+        const trimmed = KS.trimAlpha(out);
+        if (trimmed !== out) out.width = out.height = 0;
+        const m = await KS.photos.saveCanvas(trimmed, true);
+        pushHistory();
+        const keep = content(role).photo || {};
+        assign(role, m.id);
+        content(role).photo.filter = keep.filter || 'none';
+        closeModal();
+        changed(true);
+        toast('Background removed — the original is still in your photos', 3000);
+      } catch (e) { status.textContent = 'Couldn’t cut that one out: ' + e.message; apply.disabled = false; }
+    }, 'primary wide');
+    openModal(h('div', { class: 'sheet' },
+      h('div', { class: 'sheet-head' }, h('h3', null, 'Remove background'), h('button', { class: 'icon-btn', onclick: closeModal }, '✕')),
+      h('div', { class: 'cut-wrap' }, cv),
+      status,
+      h('div', { class: 'field' }, h('label', null, 'Strength', tv),
+        h('input', { type: 'range', min: 8, max: 120, step: 1, value: tol, oninput: (e) => { tol = +e.target.value; tv.textContent = label(tol); later(); } })),
+      h('div', { class: 'field inline' }, h('label', null, 'Also clear gaps inside (e.g. between arms)'),
+        h('button', { class: 'switch', onclick: (e) => { enclosed = !enclosed; e.currentTarget.classList.toggle('on', enclosed); later(); } }, h('i'))),
+      apply,
+      h('p', { class: 'fine' }, 'Works best on plain or white backgrounds. For busy photos on iPhone: open the photo in Photos, long-press the subject → Copy, then tap Paste in Keepsake to get Apple’s cut-out.')));
+    try { src = await KS.photos.loadScaled(id, 'none', 700); run(); } catch (e) { status.textContent = 'Couldn’t load the photo.'; }
+  }
+  // ---- text editor ----
+  const TEXT_SWATCHES = ['#111111', '#ffffff', '#26221f', '#8a1c3c', '#b3202f', '#ff5a7a', '#1f3d2b', '#2b3a55', '#a08155', '#ff5a1f'];
+  function textEditor(el) {
+    const c = content(el.role);
+    const th = KS.THEMES[S.project.settings.theme] || KS.THEMES.classic;
+    const setStyle = (k, v, live) => {
+      pushHistory(live ? 'st-' + k + el.role : null);
+      c.style = Object.assign({}, c.style, { [k]: v });
+      if (k === 'font' && document.fonts) document.fonts.load(KS.fontStr(Object.assign({}, el, { font: v }), 24)).then(requestRender);
+      changed(!live);
+    };
+    const ta = h('textarea', { rows: 3, value: el.text, oninput: (e) => { pushHistory('txt-' + el.role); c.text = e.target.value; changed(false); } });
+    const sizeVal = h('span', { class: 'val' }, Math.round(el.size) + ' pt');
+    return h('div', { class: 'panel' },
+      h('div', { class: 'ed-sub' }, h('b', null, 'Text'), btn('Done', () => { S.sel = null; renderDock(); requestRender(); }, 'primary small')),
+      ta,
+      h('div', { class: 'field' }, h('label', null, 'Font'),
+        h('div', { class: 'chips' }, KS.FONTS.map((f) => h('button', { class: 'chip' + (el.font === f ? ' on' : ''), style: `font-family:'${f}'`, onclick: () => setStyle('font', f) }, f)))),
+      h('div', { class: 'field' }, h('label', null, 'Size', sizeVal),
+        h('input', { type: 'range', min: 6, max: 160, step: 1, value: el.size, oninput: (e) => { sizeVal.textContent = e.target.value + ' pt'; setStyle('size', parseFloat(e.target.value), true); } })),
+      h('div', { class: 'field' }, h('label', null, 'Color'),
+        h('div', { class: 'swatches' }, [...new Set([th.ink, th.accent, ...TEXT_SWATCHES])].map((col) => h('button', { class: 'sw' + (el.color === col ? ' on' : ''), style: `background:${col}`, onclick: () => setStyle('color', col) })),
+          h('label', { class: 'sw custom' }, h('input', { type: 'color', value: el.color, onchange: (e) => setStyle('color', e.target.value) })))),
+      h('div', { class: 'btn-row' },
+        ['left', 'center', 'right'].map((a) => h('button', { class: 'chip' + ((el.align || 'center') === a ? ' on' : ''), onclick: () => setStyle('align', a) }, { left: 'Left', center: 'Center', right: 'Right' }[a])),
+        h('button', { class: 'chip' + (el.weight >= 700 ? ' on' : ''), onclick: () => setStyle('weight', el.weight >= 700 ? 400 : 700) }, h('b', null, 'B')),
+        h('button', { class: 'chip' + (el.italic ? ' on' : ''), onclick: () => setStyle('italic', !el.italic) }, h('i', null, 'I')),
+        h('button', { class: 'chip' + (el.shadow ? ' on' : ''), onclick: () => setStyle('shadow', !el.shadow) }, 'Shadow'),
+        h('button', { class: 'chip' + (el.upper ? ' on' : ''), onclick: () => setStyle('upper', !el.upper) }, 'AA')),
+      h('div', { class: 'btn-row' },
+        btn('Reset style', () => { pushHistory(); delete c.style; changed(true); }),
+        btn('Clear text', () => { pushHistory(); c.text = ''; changed(true); })),
+      el.extra ? extraActions(el) : null);
+  }
+
+  // ================= PRINT / EXPORT =================
+  const INSTR = {
+    collage: (s) => [`Paper: ${KS.PAPERS[s.paper].label}. In the print dialog pick the same paper size and 100% / “Actual size” scaling.`, 'For edge-to-edge photos, turn on “Borderless” if your printer offers it.'],
+    card: (s) => s.fold === 'quarter'
+      ? ['Print on one side of a single sheet — no double-sided printing needed.', 'Fold the sheet in half top-to-bottom with the printing on the outside, then fold it in half again so the front cover is on top.']
+      : ['Card stock (65–110 lb) makes a sturdier card. After printing, fold in half.'],
+    flat: (s) => [s.printOn === 'letter' ? 'Print on Letter paper, then cut along the marks.' : `Load ${s.size.replace('x', '×')} paper and choose that paper size in the print dialog.`],
+    prints: () => ['Print on Letter/A4 photo paper at 100% scale, then cut along the marks.'],
+  };
+  const SIDE_NAMES = { card: ['outside', 'inside'], flat: ['front', 'back'] };
+
+  let prep = { token: 0, res: null, imgs: null, dpi: 200 };
+  const isDuplex = () => S.built.sheets.length === 2;
+  function printOpts() {
+    const po = S.project.print = S.project.print || {};
+    if (po.flip2 == null) { const sh = S.built.sheets[1]; po.flip2 = !!(sh && sh.w > sh.h); }
+    if (!po.mode) po.mode = 'auto';
+    return po;
+  }
+
+  function sheetCanvas(sh, i, scale, getImage) {
+    const c = document.createElement('canvas');
+    c.width = Math.round(sh.w * scale); c.height = Math.round(sh.h * scale);
+    const x = c.getContext('2d');
+    if (i % 2 === 1 && isDuplex() && printOpts().flip2) { x.translate(c.width, c.height); x.rotate(Math.PI); }
+    KS.drawSheet(x, sh, S.built, scale, { preview: false, getImage });
+    return c;
+  }
+
+  function openPrint() {
+    saveNow();
+    S.sel = null; renderDock(); requestRender();
+    const po = printOpts(), duplex = isDuplex(), names = SIDE_NAMES[S.project.type] || ['side 1', 'side 2'];
+    const body = h('div', { class: 'sheet tall' });
+    const render = () => {
+      body.innerHTML = '';
+      const previews = h('div', { class: 'sheet-previews' });
+      S.built.sheets.forEach((sh, i) => {
+        const sc = 220 / Math.max(sh.w, sh.h);
+        const c = sheetCanvas(sh, i, sc * 2, (id, f) => KS.photos.get(id, f));
+        c.className = 'sheet-prev';
+        c.style.width = Math.round(sh.w * sc) + 'px'; c.style.height = Math.round(sh.h * sc) + 'px';
+        previews.append(h('figure', null, c, h('figcaption', null, duplex ? `Side ${i + 1} · ${names[i]}` : sh.label)));
+      });
+      const missing = emptySlots().length;
+      const B = (label, fn, cls) => { const b = btn(label, fn, cls); b.disabled = !prep.res; b.dataset.needs = '1'; return b; };
+      body.append(
+        h('div', { class: 'sheet-head' }, h('h3', null, 'Print'), h('button', { class: 'icon-btn', onclick: closeModal }, '✕')),
+        missing ? h('p', { class: 'warn' }, `${missing} photo spot${missing > 1 ? 's are' : ' is'} still empty — ${missing > 1 ? 'they' : 'it'}’ll print blank.`) : null,
+        ['card','flat'].includes(S.project.type)?btn('Extras · Paper pop-up kit',pop.kit,'wide'):null, previews,
+        h('ul', { class: 'steps' }, INSTR[S.project.type](S.project.settings).map((t) => h('li', null, t))));
+      if (duplex) {
+        const setPo = (k, v, rerender) => { po[k] = v; scheduleSave(); render(); if (rerender) prepare(); };
+        body.append(
+          h('div', { class: 'field' }, h('label', null, 'Double-sided'),
+            h('div', { class: 'chips' },
+              h('button', { class: 'chip' + (po.mode === 'auto' ? ' on' : ''), onclick: () => setPo('mode', 'auto') }, 'My printer prints both sides'),
+              h('button', { class: 'chip' + (po.mode === 'manual' ? ' on' : ''), onclick: () => setPo('mode', 'manual') }, 'One side at a time'))),
+          h('div', { class: 'field inline' }, h('label', null, `Turn the ${names[1]} upside-down`),
+            h('button', { class: 'switch' + (po.flip2 ? ' on' : ''), onclick: () => setPo('flip2', !po.flip2, true) }, h('i'))),
+          h('p', { class: 'hint' }, `If the ${names[1]} comes out upside-down, flip this switch and print again. iPhone printers flip sideways pages the long way, so this is on by default for sideways cards.`));
+        if (po.mode === 'auto') {
+          body.append(
+            h('ol', { class: 'steps' },
+              h('li', null, 'Tap ', h('b', null, 'Print'), ' (or Save / share PDF → Print).'),
+              h('li', null, 'In Print Options turn on ', h('b', null, 'Double-sided'), '. If you don’t see it, your printer can’t do it automatically — choose “One side at a time” above.')),
+            statusEl(), B('Print', () => doPrint([0, 1]), 'primary wide'), B('Save / share PDF', () => sharePdf([0, 1]), 'wide'), B('Save as images', () => shareImages([0, 1]), 'wide'));
+        } else {
+          body.append(
+            h('ol', { class: 'steps' },
+              h('li', null, h('b', null, `Print side 1 (${names[0]}).`)),
+              h('li', null, 'Take the printed sheet and put it back in the paper tray so the ', h('b', null, 'blank side'), ' gets printed, with the ', h('b', null, 'same edge going in first'), '. Not sure which way? Draw an arrow on a scrap sheet, print side 1 on it, and see where it lands.'),
+              h('li', null, h('b', null, `Print side 2 (${names[1]}).`))),
+            statusEl(),
+            B(`1 · Print ${names[0]}`, () => doPrint([0]), 'primary wide'),
+            B(`2 · Print ${names[1]}`, () => doPrint([1]), 'primary wide'),
+            h('div', { class: 'btn-row' }, B(`PDF: ${names[0]}`, () => sharePdf([0])), B(`PDF: ${names[1]}`, () => sharePdf([1])), B('Images', () => shareImages([0, 1]))));
+        }
+      } else {
+        body.append(statusEl(), B('Print', () => doPrint(null), 'primary wide'), B('Save / share PDF', () => sharePdf(null), 'wide'), B('Save as images', () => shareImages(null), 'wide'));
+      }
+      body.append(h('div', { class: 'field' }, h('label', null, 'Quality'),
+        h('div', { class: 'chips' }, [[150, 'Draft'], [200, 'Standard'], [300, 'Best']].map(([d, l]) => h('button', { class: 'chip' + (prep.dpi === d ? ' on' : ''), onclick: () => { prep.dpi = d; render(); prepare(); } }, l)))),
+        h('p', { class: 'fine' }, 'On iPhone, “Save / share PDF” then Print from the share sheet gives the most exact size.'));
+    };
+    const statusEl = () => h('p', { id: 'prepStatus', class: 'hint' }, prep.res ? readyText() : 'Preparing…');
+    prep.res = null;
+    render();
+    openModal(body);
+    prepare();
+  }
+  const readyText = () => `Ready · ${prep.res.length} page${prep.res.length > 1 ? 's' : ''} at ${prep.dpi} dpi`;
+
+  async function prepare() {
+    const token = ++prep.token;
+    prep.res = null;
+    document.querySelectorAll('[data-needs]').forEach((b) => (b.disabled = true));
+    const st = () => $('#prepStatus');
+    if (st()) st().textContent = 'Preparing…';
+    try {
+      const res = await exportSheets(S.built, prep.dpi, (i, n, what) => { if (token === prep.token && st()) st().textContent = `${what} ${i} of ${n}…`; });
+      if (token !== prep.token) return;
+      const imgs = res.map((r) => { const im = new Image(); im.src = URL.createObjectURL(r.blob); im.style.cssText = `width:${r.w}in;height:${r.h}in`; return im; });
+      await Promise.all(imgs.map((im) => (im.decode ? im.decode().catch(() => {}) : null)));
+      if (token !== prep.token) return;
+      if (prep.imgs) prep.imgs.forEach((im) => URL.revokeObjectURL(im.src));
+      prep.res = res; prep.imgs = imgs;
+      $('#pageStyle').textContent = `@page { size: ${res[0].w}in ${res[0].h}in; margin: 0; }`;
+      document.querySelectorAll('[data-needs]').forEach((b) => (b.disabled = false));
+      if (st()) st().textContent = readyText();
+    } catch (e) {
+      console.error(e);
+      if (st()) st().textContent = 'Something went wrong: ' + e.message + (prep.dpi > 150 ? ' — try Draft quality.' : '');
+    }
+  }
+
+  async function exportSheets(built, dpi, progress) {
+    const need = new Map();
+    built.sheets.forEach((sh) => sh.placements.forEach((p) => {
+      const sf = built.byKey[p.key];
+      sf.elements.forEach((el) => {
+        if (!hasImg(el)) return;
+        const m = KS.photos.meta.get(el.photo.id), g = KS.photoGeom(el, m.w, m.h);
+        const px = Math.min(Math.max(m.w, m.h), Math.max(g.dw, g.dh) * dpi * 1.05);
+        const key = el.photo.id + '|' + (el.photo.filter || 'none');
+        need.set(key, Math.max(need.get(key) || 0, px));
+      });
+    }));
+    const imgs = new Map();
+    let i = 0;
+    for (const [key, px] of need) {
+      progress(++i, need.size, 'Loading photo');
+      const [id, f] = key.split('|');
+      imgs.set(key, await KS.photos.loadScaled(id, f, px));
+    }
+    const out = [];
+    for (let k = 0; k < built.sheets.length; k++) {
+      progress(k + 1, built.sheets.length, 'Rendering page');
+      const sh = built.sheets[k];
+      const c = sheetCanvas(sh, k, dpi, (id, f) => imgs.get(id + '|' + (f || 'none')) || null);
+      const blob = await KS.toBlob(c, 'image/jpeg', 0.92);
+      out.push({ w: sh.w, h: sh.h, pxW: c.width, pxH: c.height, blob, buf: await blob.arrayBuffer() });
+      c.width = c.height = 0;
+    }
+    imgs.forEach((c) => { if (c) c.width = c.height = 0; });
+    return out;
+  }
+
+  const pick = (arr, idx) => (idx ? idx.map((i) => arr[i]).filter(Boolean) : arr);
+  function doPrint(idx) {
+    if (!prep.imgs) return;
+    $('#print-root').replaceChildren(...pick(prep.imgs, idx));
+    window.print();
+  }
+
+  function download(file) {
+    const a = h('a', { href: URL.createObjectURL(file), download: file.name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+  }
+  function share(files) {
+    if (coarse && navigator.canShare && navigator.canShare({ files })) {
+      navigator.share({ files, title: S.project.name }).catch((e) => { if (e.name !== 'AbortError') files.forEach(download); });
+    } else files.forEach(download);
+  }
+  function sharePdf(idx) {
+    if (!prep.res) return;
+    const names = SIDE_NAMES[S.project.type] || ['side-1', 'side-2'];
+    const suffix = idx && idx.length === 1 ? '-' + names[idx[0]] : '';
+    share([new File([KS.pdf.make(pick(prep.res, idx))], slug(S.project.name) + suffix + '.pdf', { type: 'application/pdf' })]);
+  }
+  function shareImages(idx) {
+    if (!prep.res) return;
+    share(pick(prep.res, idx).map((r, i) => new File([r.blob], `${slug(S.project.name)}-${i + 1}.jpg`, { type: 'image/jpeg' })));
+  }
+
+  // ================= MODAL =================
+  function openModal(node) {
+    const m = $('#modal');
+    m.innerHTML = '';
+    m.append(h('div', { class: 'backdrop', onclick: closeModal }), node);
+    m.classList.remove('hidden');
+  }
+  function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; prep.token++; }
+
+  // ================= WIRING =================
+  async function init() {
+    try {
+      await KS.db.open();
+      await KS.photos.init();
+    } catch (e) {
+      toast('Storage unavailable (private browsing?). Projects won’t be saved.', 5000);
+    }
+    $('#btnBack').onclick = showHome;
+    $('#btnUndo').onclick = undo;
+    $('#btnPrint').onclick = openPrint;
+    $('#addPhoto').onclick = () => addExtra('photo');
+    $('#addText').onclick = () => addExtra('text');
+    $('#projName').onclick = () => {
+      const n = prompt('Project name', S.project.name);
+      if (n && n.trim()) { S.project.name = n.trim(); $('#projName').textContent = S.project.name; scheduleSave(); }
+    };
+    document.querySelectorAll('#dockTabs button').forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; S.sel = null; S.manage = false; renderDock(); requestRender(); }));
+    const fi = $('#fileInput'), ci = $('#camInput');
+    fi.onchange = () => { importBlobs(fi.files); fi.value = ''; };
+    ci.onchange = () => { importBlobs(ci.files); ci.value = ''; };
+    new ResizeObserver(resizeStage).observe($('#stage'));
+    // desktop: drag & drop and Ctrl+V
+    const stage = $('#stage');
+    stage.addEventListener('dragover', (e) => { e.preventDefault(); });
+    stage.addEventListener('drop', (e) => { e.preventDefault(); if (S.project) importBlobs(e.dataTransfer.files); });
+    document.addEventListener('paste', (e) => {
+      if (!S.project || /textarea|input/i.test(document.activeElement.tagName)) return;
+      const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+      if (files.length) { e.preventDefault(); importBlobs(files); }
+    });
+    document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && S.project && !/textarea|input/i.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+    KS.loadFonts().then(requestRender);
+    if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', requestRender);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    showHome();
+  }
+  const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock});
+  KS.art.hero($('#hero').getContext('2d'));
+  $('#start').onclick=()=>newProject('card',true);
+  $('#demo').onclick=pop.demo;
+  $('#send').onclick=pop.send;
+  if(!pop.receive())init();
+})();
