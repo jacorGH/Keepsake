@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 7.5 · Always distribute this project as `keepsake.zip`.
+Release 7.6 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -122,3 +122,10 @@ manifest.webmanifest  icons/   PWA install
 - **Design → Template elements** controls starter artwork, borders, empty photo spots and template text per face. Remove a single template text box directly from the text editor, clear starter items on all faces, or restore them. Added items and filled personal photo spots are preserved. Remove all paper pop-ups or restore the base layers separately; the designer can save zero layers. Changes support Undo.
 - **Decorate / Borders & accents** adds independently editable decoration to the cover, each inside panel, and the back. Choose borders, stars, hearts, leaves, snowflakes, confetti and diamonds, with customizable placement, spacing, accent size, thickness, colors and optional paper background. Use presets or copy a style to all panels. Printed pages, interactive links, card exports and backups preserve the choices.
 - **Paper kit** uses the actual card's cutouts, shape choices, mount depth, and printed face artwork for its assembly preview. Optionally include the designed card pages in the same PDF with the numbered cutting and folding templates. Subject cut lines use a simplified convex boundary, not an exact detailed contour; test fit before gluing.
+
+## Release 7.6 — Photo assets & live placement
+
+- **Use as pop-up** in the card photo editor, **Use photos as pop-ups** in Photos, and **Photo art assets** in the pop-up designer open a thumbnail-based library picker. Select or upload several images and add them to available layer slots or explicitly replace the existing layers; no new copy is made when using the original library photo as a layer.
+- The artwork sheet importer also accepts saved library photos, so you can crop and filter them or remove plain backgrounds before making cutouts. The layer editor supports cropping, replacement, rectangular/oval/subject shapes and local plain-background removal that saves a separate PNG copy.
+- The designer keeps its 3D preview and Apply action visible while the settings area scrolls. Adjust width, position and mount depth directly beneath the live preview, use +/- for small changes, or drag the art in the scene. Reset view fits oversized pieces into the preview without changing their physical dimensions.
+- Photo pop-up layers use the existing six-layer limit and are included in editable designs, backups, animated GIFs and printable paper kits. Photo-bearing designs cannot use the text-only interactive share link.

@@ -127,8 +127,9 @@
    const distance=(folded?mix(2.1,3.15,e):2.2)/cam.zoom;
    const eye=V.add(target,[Math.sin(yaw)*Math.cos(pitch)*distance,-Math.cos(yaw)*Math.cos(pitch)*distance,Math.sin(pitch)*distance]);
    const f=V.unit(V.sub(target,eye)),right=V.unit(V.cross(f,[0,0,1])),up=V.cross(right,f);
-   const scale=Math.min(W,H)*1.18,near=.06,far=30,proj={
-     clip(v){const a=V.sub(v,eye),d=V.dot(a,f);return [V.dot(a,right)*scale*2/W,V.dot(a,up)*scale*2/H,(far+near)/(far-near)*d-2*far*near/(far-near),d]},
+   let scale=Math.min(W,H)*1.18,offsetX=0,offsetY=0;
+   const near=.06,far=30,proj={
+     clip(v){const a=V.sub(v,eye),d=V.dot(a,f);return [(V.dot(a,right)*scale+offsetX*d)*2/W,(V.dot(a,up)*scale-offsetY*d)*2/H,(far+near)/(far-near)*d-2*far*near/(far-near),d]},
      screen(v){const a=this.clip(v),d=Math.max(.03,a[3]);return [(a[0]/d+1)*W/2,(1-a[1]/d)*H/2,d]}
    };
    const meshes=[],yTop=ratio/2,yBottom=-ratio/2;
@@ -161,6 +162,20 @@
      }
    }else if(p.back){
      quad(rect(0,1,yTop,yBottom,-.014).map(v=>v),p.back,[.93,.93,.93],[[1,0],[0,0],[0,1],[1,1]])
+   }
+   // Authoring fit: shrink only enough to keep all actual card & layer vertices visible.
+   // Leave ordinary preview/recipient camera unchanged and preserve correct inverse picking.
+   if(opts.fit){
+     const points=meshes.flatMap(m=>m.pts.map(v=>proj.screen(v))).filter(v=>v[2]>.06);
+     if(points.length){
+       const xs=points.map(v=>v[0]),ys=points.map(v=>v[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+       const padX=W*.065,padY=H*.075;
+       const k=Math.min(1,(W-2*padX)/Math.max(1,maxX-minX),(H-2*padY)/Math.max(1,maxY-minY));
+       scale*=k;
+       const left=W/2+(minX-W/2)*k,rightEdge=W/2+(maxX-W/2)*k,top=H/2+(minY-H/2)*k,bottom=H/2+(maxY-H/2)*k;
+       offsetX=left<padX?padX-left:rightEdge>W-padX?W-padX-rightEdge:0;
+       offsetY=top<padY?padY-top:bottom>H-padY?H-padY-bottom:0;
+     }
    }
    c.clearRect(0,0,W,H);
    // Soft cast shadow under the whole card, follows the camera.
@@ -195,7 +210,7 @@
       }
       return hit?.index==null?null:hit
    },onPlane(px,py,z){
-     const ray=V.add(f,V.add(V.mul(right,(px-W/2)/scale),V.mul(up,(H/2-py)/scale)));
+     const ray=V.add(f,V.add(V.mul(right,(px-W/2-offsetX)/scale),V.mul(up,(H/2-py+offsetY)/scale)));
      if(Math.abs(ray[2])<.005)return null;
      const d=(z-eye[2])/ray[2];return d>0?V.add(eye,V.mul(ray,d)):null
    }}

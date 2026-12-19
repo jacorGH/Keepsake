@@ -230,6 +230,14 @@
   let sources=[],pieces=[],choices=[],busy=false,nextId=0,buildError='';
   const fileBase=f=>f.replace(/\.[^.]+$/,'').trim();
   const chooseBtn=btn('Choose images',()=>{if(!busy)picker.click()},'primary wide'),clearBtn=btn('Clear images',()=>{if(busy)return;sources=[];setNotice('');build()},'small'),layoutField=field('Sheet layout',count),autoLabel=el('label',null,auto,' Auto-align clear gaps in sheet');
+  const libraryBtn=btn('Choose saved photos',()=>{
+   if(busy||sources.length>=6)return;
+   KS.photoAssets.pick({openModal,close:()=>openModal(body),toast,limit:6-sources.length,allowUpload:false,title:'Choose saved artwork',actionLabel:'Use selected photos',onChoose:async ids=>{
+    const files=[];
+    for(const id of ids){const rec=await KS.db.get('photos',id),m=KS.photos.meta.get(id);if(!rec||!m)throw Error('A photo is missing. Deselect it.');files.push(new File([rec.data],m.name||('Saved photo '+(files.length+1)+(rec.type==='image/png'?'.png':'.jpg')),{type:rec.type}))}
+    openModal(body);await loadFiles(files)
+   }})
+  },'wide');
   function cropSource(source,title){
    if(!source||busy)return;
    KS.crop.edit({source:source.canvas,openModal,close:()=>openModal(body),toast,title,onApply:async cropped=>{source.canvas=cropped;source.cropped=true;openModal(body);build()}})
@@ -242,7 +250,7 @@
    const multi=sources.length>1;
    fileLabel.textContent=multi?sources.length+' images selected · one cutout per image':sources.length?sourceInfo(sources[0]):'No images selected';
    chooseBtn.textContent=sources.length?'Add images':'Choose images';
-   chooseBtn.disabled=busy||sources.length>=6;picker.disabled=chooseBtn.disabled;
+   chooseBtn.disabled=busy||sources.length>=6;picker.disabled=chooseBtn.disabled;libraryBtn.disabled=chooseBtn.disabled;
    clearBtn.disabled=busy;clearBtn.classList.toggle('hidden',!sources.length);
    cropBtn.classList.toggle('hidden',multi||!sources.length);cropBtn.disabled=busy||!sources.length;
    layoutField.classList.toggle('hidden',multi);autoLabel.classList.toggle('hidden',multi);
@@ -299,8 +307,8 @@
    }catch(e){buildError=e.message;pieces=[];choices=[];thumbs.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden')}
    setStatus()
   }
-  picker.onchange=async()=>{
-   const files=Array.from(picker.files||[]);if(!files.length||busy)return;
+  async function loadFiles(files){
+   if(!files.length||busy)return;
    const room=6-sources.length,batch=files.slice(0,room),wasEmpty=!sources.length,oldCount=Number(count.value),warnings=[];
    if(files.length>room)warnings.push((files.length-room)+' extra image'+(files.length-room===1?' was':'s were')+' not added (6 images maximum).');
    busy=true;setNotice('');setStatus();
@@ -317,7 +325,8 @@
     if(wasEmpty&&sources.length&&name.value==='My new stencil')name.value=(suggestions?.name||(sources.length>1?'My artwork collection':fileBase(sources[0].name))||'New stencil').slice(0,100);
     setNotice(warnings.join(' '));
    }finally{busy=false;picker.value='';build()}
-  };
+  }
+  picker.onchange=()=>loadFiles(Array.from(picker.files||[]));
   count.onchange=build;remove.onchange=build;auto.onchange=build;tol.onchange=build;mode.onchange=setStatus;
   async function save(){
    if(busy||buildError)return;const chosen=choices.filter(c=>c.check.checked&&!c.p.empty);if(!chosen.length)return;const title=name.value.trim();
@@ -329,7 +338,7 @@
    }catch(e){busy=false;setStatus();setNotice(e.message)}
   }
   const body=sheet('Import artwork or sheet',close,hint('Choose up to 6 images at once or add them in batches. Each image becomes its own movable pop-up layer. To split one contact sheet instead, choose a single image and set the sheet layout. Transparent PNGs work best.'),
-    picker,chooseBtn,fileLabel,notice,el('div',{class:'import-source-actions'},cropBtn,clearBtn),el('div',{class:'studio-form'},layoutField,field('Artwork set name',name)),overview,
+    picker,chooseBtn,libraryBtn,fileLabel,notice,el('div',{class:'import-source-actions'},cropBtn,clearBtn),el('div',{class:'studio-form'},layoutField,field('Artwork set name',name)),overview,
     el('div',{class:'import-options'},autoLabel,el('label',null,remove,' Remove plain background if opaque'),field('Removal strength',tol)),hint('Background removal works best with plain white or solid backgrounds. Review the previews; printed pieces use a simplified cut boundary.'),
     filterBox,thumbs,designer?field('Add or replace layers',mode):null,designer?hint(capacity+' of 6 layer slots available. Replace uses all 6 slots.'):hint('Up to 6 layers per stencil.'),status,go,hint('These cutouts and their images are saved on this device. Use your existing editable stencil export or backup to share them. They are decorative cutouts, not a verified folding mechanism.'));
   openModal(body);setStatus()

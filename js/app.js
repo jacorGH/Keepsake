@@ -636,6 +636,10 @@
     return wrap;
   }
 
+  function photoAssetsDesigner(ids=[]){
+    if(S.project.type!=='card')return;
+    KS.designer.edit({S,openModal,closeModal,pushHistory,changed,toast,openPhotoAssets:true,initialPhotoIds:ids})
+  }
   function photosPanel() {
     const n = KS.photos.list().length, empties = emptySlots().length;
     return h('div', { class: 'panel' },
@@ -646,6 +650,7 @@
         btn('From web', webModal),
         n ? btn('Auto-fill', autoFill) : null,
         n ? btn(S.manage ? 'Done' : 'Manage', () => { S.manage = !S.manage; renderDock(); }, S.manage ? 'on' : '') : null),
+      S.project.type==='card'?btn('Use photos as pop-ups',()=>photoAssetsDesigner(),'wide small'):null,
       n ? tray(pickPhoto, { manage: S.manage }) : h('div', { class: 'empty-tray' }, 'Add photos from your phone, camera, or the web. They’ll drop into the empty spots automatically.'),
       h('p', { class: 'hint' }, S.manage ? 'Tap a photo to remove it from your library.' :
         empties ? `${empties} empty spot${empties > 1 ? 's' : ''}. Tap a photo to fill the next one, or tap a spot on the page first to choose where it goes.` :
@@ -872,6 +877,7 @@
     const zoom = h('input', { id: 'zoomRange', type: 'range', min: 1, max: 5, step: 0.01, value: ph.zoom || 1, oninput: (e) => upd({ zoom: parseFloat(e.target.value) }, 'zoom-' + el.role) });
     const filt = KS.photos.thumbURL(ph.id);
     return h('div', { class: 'panel' }, head,
+      S.project.type==='card'?btn('Use as pop-up',()=>photoAssetsDesigner([ph.id]),'primary wide small'):null,
       h('div', { class: 'field' }, h('label', null, 'Zoom'), zoom),
       h('div', { class: 'btn-row scroll' },
         btn('Crop photo', () => cropPhoto(el), 'primary'),

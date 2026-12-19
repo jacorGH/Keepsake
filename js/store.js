@@ -219,13 +219,13 @@
 
     async import(blob) {
       if (blob.type && !/^image\//.test(blob.type)) throw new Error('That file isn’t an image');
-      const img = await loadImg(blob);
+      const img = await loadImg(blob),name=typeof blob.name==='string'?blob.name:'';
       if (blob.type !== 'image/jpeg') {
         const c = scaleToCanvas(img, 2400, false);
-        if (hasAlpha(c)) { const t = trimAlpha(c); c.width = c.height = 0; return this.saveCanvas(t, true); }
+        if (hasAlpha(c)) { const t = trimAlpha(c); if(t!==c)c.width=c.height=0; return this.saveCanvas(t,true,name); }
         c.width = c.height = 0;
       }
-      return this.saveCanvas(scaleToCanvas(img, 3000, true), false);
+      return this.saveCanvas(scaleToCanvas(img, 3000, true), false, name);
     },
     // Store a canvas as a new library photo (PNG when it has transparency, JPEG otherwise).
     async saveCanvas(c, alpha, name) {
