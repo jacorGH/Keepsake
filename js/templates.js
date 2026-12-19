@@ -111,7 +111,7 @@
     return Object.assign({
       type: 'text', role, x, y, w, h, rot: 0, text: text || '',
       font: style.font, weight: style.weight || 400, italic: !!style.italic, upper: !!style.upper,
-      size: 12, color: '#222', align: 'center', valign: 'middle', shadow: false, lh: 1.2,
+      size: 12, color: '#222', align: 'center', valign: 'middle', shadow: false, underline: false, strike: false, fitText: true, lh: 1.2,
     }, extra);
   }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -378,7 +378,11 @@
         const o = el.role && c[el.role];
         if (!o) return el;
         const n = Object.assign({}, el, o.style || {});
-        if (el.type === 'text' && o.text != null) n.text = o.text;
+        if (el.type === 'text') {
+          if(o.text != null)n.text=o.text;
+          if(o.runs)n.runs=o.runs;
+          if(o.box&&!el.extra){const r=o.box;Object.assign(n,{x:r.fx*sf.w,y:r.fy*sf.h,w:r.fw*sf.w,h:r.fh*sf.h,rot:r.rot||0})}
+        }
         if (el.type === 'photo' && o.photo) n.photo = o.photo;
         return n;
       });

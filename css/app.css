@@ -397,3 +397,27 @@ input[type=url], input[type=search] { width: 100%; border: 1.5px solid var(--lin
 .crop-adjust input{min-height:25px;margin:0}
 .crop-sheet .btn-row{align-items:stretch;gap:8px}
 .crop-sheet .btn-row .wide{flex:1;width:auto}
+
+/* 7.3 — Compact, selection-aware text controls */
+.text-panel .rich-input{min-height:80px;max-height:180px;resize:vertical;line-height:1.45}
+.text-scope label,.text-font,.text-size{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--muted)}
+.text-scope select,.text-font select,.text-size input{width:100%;min-width:0;background:#fff;border:1px solid var(--line);border-radius:9px;padding:8px 9px;font-size:16px;color:var(--ink);min-height:40px}
+.text-scope label{flex-direction:row;align-items:center;gap:10px}
+.text-scope select{flex:1}
+.text-scope-note{font-size:12px;color:var(--accent);background:var(--accent-soft);padding:6px 9px;border-radius:7px;margin:5px 0 0;overflow-wrap:anywhere}
+.text-quick{display:grid;grid-template-columns:minmax(0,1fr) 94px;gap:8px;margin:8px 0 0}
+.text-size input{text-align:center}
+.text-flags{gap:5px;margin:2px 0 8px}
+.text-flags .chip{min-width:38px;padding:7px 10px}
+.text-weight{font-weight:800}.text-italic{font-style:italic}.text-underline{text-decoration:underline}.text-strike{text-decoration:line-through}
+.text-fit{border:1px solid var(--line);border-radius:10px;padding:9px;background:var(--paper)}
+.text-fit-check{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:650}
+.text-fit-check input{accent-color:var(--accent);width:18px;height:18px}
+.text-fit-note{margin:5px 0 0;font-size:12px;color:var(--muted)}
+.text-fit-note.text-overflow{color:#a4291d;font-weight:650}
+.text-details{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;background:#fff}
+.text-details summary{font-size:13px;font-weight:650;cursor:pointer;color:var(--ink)}
+.text-geometry{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin-top:8px}
+.text-panel .field{margin-top:8px}
+@media(max-width:899px){.dock.text-active .dock-body{height:clamp(220px,43dvh,390px)}}
+@media(max-height:500px) and (max-width:899px){.dock.text-active .dock-body{height:min(48dvh,250px)}}

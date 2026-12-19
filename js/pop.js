@@ -31,7 +31,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    for(const sf of S.built.surfaces){
      for(const e of sf.elements){
        if(e.photo?.id)return null;
-       if(e.type==='text'&&content[e.role])data.content[e.role]={text:content[e.role].text,style:content[e.role].style}
+       if(e.type==='text'&&content[e.role])data.content[e.role]={text:content[e.role].text,style:content[e.role].style,runs:content[e.role].runs,box:content[e.role].box}
      }
      const items=extras[sf.key]?.filter(e=>e.type==='text');
      if(items?.length)data.extras[sf.key]=items
@@ -74,8 +74,9 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    }
    for(const val of Object.values(p.content)){
      if(typeof val.text!=='string'&&val.text!=null)throw Error();
+     KS.portable.textFormatting(val);
      for(const [k,v] of Object.entries(val.style||{})){
-       if(!['font','size','weight','align','italic','color','shadow','upper','valign','lh'].includes(k)||!['string','number','boolean'].includes(typeof v))throw Error()
+       if(!['font','size','weight','align','italic','color','shadow','upper','valign','lh','underline','strike','fitText'].includes(k)||!['string','number','boolean'].includes(typeof v))throw Error()
      }
    }
    return p
@@ -106,8 +107,15 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    }
    if(out.inside){
      const src=out.inside;
-     out.note=canvas(Math.floor(src.width/2),src.height);
-     out.note.getContext('2d').drawImage(src,-out.note.width,0)
+     const sf=b.byKey.inside;
+     const textOnLeft=sf.elements.some(e=>{
+       if(e.type!=='text'||!e.text?.trim())return false;
+       const a=(e.rot||0)*Math.PI/180,extent=(Math.abs(Math.cos(a))*e.w+Math.abs(Math.sin(a))*e.h)/2;
+       return e.x+e.w/2-extent<sf.w/2-.01
+     });
+     if(textOnLeft)out.note=src;
+     else{out.note=canvas(Math.floor(src.width/2),src.height);out.note.getContext('2d').drawImage(src,-out.note.width,0)}
+
    }
    if(out.inside)P.split(out);
    if(b.paper&&out.inside){
@@ -120,6 +128,11 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
      out.paperTextures=P.prepare(b.paper,customPhotos);
    }
    return out
+ }
+ // A flat, readable view of the entire relevant printed message.
+ function readFrame(c,note){
+   const W=c.canvas.width,H=c.canvas.height,k=Math.min(W*.94/note.width,H*.94/note.height),w=note.width*k,h=note.height*k;
+   c.clearRect(0,0,W,H);c.save();c.shadowColor='#183b4050';c.shadowBlur=W*.015;c.shadowOffsetY=W*.006;c.drawImage(note,(W-w)/2,(H-h)/2,w,h);c.restore()
  }
  // Perspective projection around the spine. The two halves of the inner spread meet at x=0.
  function frame(c,p,id,t,back=false,cam,opts){
@@ -197,7 +210,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
      else P.frame3D(c,{front:p.back||p.front,back:p.front},id,6,cam);
    }
    function play(){
-     cancelAnimationFrame(raf);el.height=1200;P.resetCamera(cam);foldTime=6;foldFraction=1;foldSlider.value=100;setOpen();
+     cancelAnimationFrame(raf);el.height=1200;el.style.aspectRatio='1';P.resetCamera(cam);foldTime=6;foldFraction=1;foldSlider.value=100;setOpen();
      const start=performance.now(),duration=P.isClassic(id)?1.45:6;
      function run(now){
        const t=Math.min(duration,(now-start)/1000);
@@ -209,7 +222,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
      open.dataset.tried='1'
    }
    const open=btn('Open card',play,'primary');
-   function still(t,back=false){cancelAnimationFrame(raf);el.height=1200;P.resetCamera(cam);frame(c,p,id,t,back,cam);reverse=back;reading=false;opened=t>0;open.textContent=opened?'Replay':'Open card';title.textContent=opened?'':'A card for you';orbitVisible(opened&&!reverse)}
+   function still(t,back=false){cancelAnimationFrame(raf);el.height=1200;el.style.aspectRatio='1';P.resetCamera(cam);frame(c,p,id,t,back,cam);reverse=back;reading=false;opened=t>0;open.textContent=opened?'Replay':'Open card';title.textContent=opened?'':'A card for you';orbitVisible(opened&&!reverse)}
    function closeCard(){
      if(!P.isClassic(id)||!p.left||!opened||reverse||reading){still(0);return}
      cancelAnimationFrame(raf);
@@ -228,7 +241,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    const rotateLeft=btn('↶',()=>change('ArrowLeft'),'small'),rotateRight=btn('↷',()=>change('ArrowRight'),'small'),zoomOut=btn('−',()=>change('-'),'small'),zoomIn=btn('+',()=>change('+'),'small');
    for(const [node,label] of [[rotateLeft,'Rotate left'],[rotateRight,'Rotate right'],[zoomOut,'Zoom out'],[zoomIn,'Zoom in']]){node.setAttribute('aria-label',label);node.title=label}
    controls.append(rotateLeft,rotateRight,zoomOut,zoomIn,btn('Reset view',()=>change('Home'),'small'));
-   const read=btn('Read',()=>{cancelAnimationFrame(raf);title.textContent='';opened=true;reading=true;reverse=false;open.textContent='Replay';orbitVisible(false);el.height=1750;frame(c,{front:p.note},'plain',0)});
+   const read=btn('Read',()=>{cancelAnimationFrame(raf);title.textContent='';opened=true;reading=true;reverse=false;open.textContent='Replay';orbitVisible(false);el.height=Math.min(1900,Math.max(650,Math.round(1200*p.note.height/p.note.width+60)));el.style.aspectRatio='1200/'+el.height;readFrame(c,p.note)});
    const box=h('div',{class:'viewer'},h('img',{src:'icons/brand.png',width:42,height:42,alt:'Keepsake'}),title,el,guide,controls,foldControl,h('div',{class:'btn-row viewer-actions'},open,p.note?read:null,btn('Cover',closeCard),p.back?btn(p.inside?'Back':'Note',()=>still(6,true)):null,
      btn(recipient?'Make a card':'Done',()=>{cancelAnimationFrame(raf);box.remove();if(recipient)leave()})),!recipient&&P.isClassic(id)&&S.project?btn('Edit pop-up pieces',()=>{cancelAnimationFrame(raf);box.remove();KS.designer.edit({S,openModal,closeModal,pushHistory,changed,toast})},'small'):null);
    document.body.append(box);still(0);open.focus()
@@ -249,7 +262,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
      if(!status.isConnected)return;
      status.textContent='Creating GIF · '+Math.round(f/60*100)+'%';
      await pause();
-     if(f===60&&p.note)frame(c,{front:p.note},'plain',0);else frame(c,p,id,f/10);
+     if(f===60&&p.note)readFrame(c,p.note);else frame(c,p,id,f/10);
      c.globalCompositeOperation='destination-over';c.fillStyle='#e9f1ed';c.fillRect(0,0,n,n);c.globalCompositeOperation='source-over';
      const pix=c.getImageData(0,0,n,n).data;
      put(33,249,4,4,...word(f===60?400:f===59?120:f===0?130:10),0,0,44,0,0,0,0,...word(n),...word(n),0,8);
@@ -291,7 +304,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
        const ready=gif.cloneNode(true);ready.disabled=false;ready.onclick=()=>share([file]);gif.replaceWith(ready)
      }catch(e){toast(e.message);gif.disabled=false;gif.textContent='Try again'}
    },'wide');
-   openModal(h('div',{class:'sheet'},heading('Send a card'),btn('▷ Preview opening',()=>view(b,id),'primary wide'),links,gif,btn('Share editable card file',()=>saveEditable(S.project),'wide'),
+   openModal(h('div',{class:'sheet'},heading('Send a card'),KS.text.overflows(b).length?h('p',{class:'warn'},'Some text is too large for its box and may be clipped. Adjust the text before sending.'):null,btn('▷ Preview opening',()=>view(b,id),'primary wide'),links,gif,btn('Share editable card file',()=>saveEditable(S.project),'wide'),
    hint('The GIF plays automatically in many messaging apps. It shows the cover and opening at reduced resolution. Use Print for the complete high-resolution card.')));
    const url=await link(data).catch(()=>'');
    if(!url){links.append(hint(!data?'For a card with photos, share a GIF or an editable card file.':'Interactive links need a short card on a hosted site. You can still send a GIF.'));return}

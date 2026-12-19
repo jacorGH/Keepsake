@@ -147,30 +147,6 @@
     ctx.restore();
   }
 
-  function wrap(ctx, text, maxW) {
-    const out = [];
-    text.split('\n').forEach((para) => {
-      if (!para.trim()) { out.push(''); return; }
-      const words = para.split(/\s+/).filter(Boolean);
-      let line = '';
-      words.forEach((word) => {
-        const test = line ? line + ' ' + word : word;
-        if (ctx.measureText(test).width <= maxW || !line) {
-          if (!line && ctx.measureText(word).width > maxW) {
-            // break a single very long word
-            let chunk = '';
-            for (const ch of word) {
-              if (ctx.measureText(chunk + ch).width > maxW && chunk) { out.push(chunk); chunk = ch; } else chunk += ch;
-            }
-            line = chunk;
-          } else line = test;
-        } else { out.push(line); line = word; }
-      });
-      out.push(line);
-    });
-    return out;
-  }
-
   function drawText(ctx, el, s, o) {
     const w = el.w * s, h = el.h * s;
     let text = el.text || '';
@@ -191,32 +167,7 @@
       }
       return;
     }
-    let px = ((el.size || 12) / 72) * s;
-    const lh = el.lh || 1.2;
-    let lines;
-    for (let k = 0; k < 30; k++) {
-      ctx.font = fontStr(el, px);
-      lines = wrap(ctx, text, w * 0.98);
-      const tall = lines.length * px * lh;
-      const wide = Math.max(...lines.map((l) => ctx.measureText(l).width));
-      if (tall <= h * 1.02 && wide <= w * 1.001) break;
-      px *= 0.93;
-    }
-    const total = lines.length * px * lh;
-    let y0 = el.valign === 'top' ? -h / 2 : el.valign === 'bottom' ? h / 2 - total : -total / 2;
-    const align = el.align || 'center';
-    const x = align === 'left' ? -w / 2 : align === 'right' ? w / 2 : 0;
-    ctx.save();
-    ctx.fillStyle = el.color || '#222';
-    ctx.textAlign = align;
-    ctx.textBaseline = 'middle';
-    if (el.shadow) {
-      ctx.shadowColor = 'rgba(0,0,0,0.5)';
-      ctx.shadowBlur = px * 0.18;
-      ctx.shadowOffsetY = px * 0.04;
-    }
-    lines.forEach((l, i) => ctx.fillText(l, x, y0 + (i + 0.5) * px * lh));
-    ctx.restore();
+    KS.text.draw(ctx,el,s);
   }
 
   function drawEl(ctx, el, s, o) {

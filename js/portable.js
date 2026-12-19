@@ -52,6 +52,33 @@
   if(s.popupLayers!=null){valid(type==='card'&&P.isClassic(out.effect));out.popupLayers=layers(s.popupLayers)}
   return out
  }
+ function styleValue(key,x){
+   const opts={align:['left','center','right'],valign:['top','middle','bottom'],frame:['none','sticker','shadow','border','polaroid']};
+   if(opts[key])valid(opts[key].includes(x));
+   else if(key==='color')valid(color(x));
+   else if(key==='font')valid(KS.FONTS.includes(x)||str(x,100));
+   else if(key==='size')valid(num(x,0,1200));
+   else if(['weight','lh','radius'].includes(key))valid(num(x,0,1200));
+   else if(['italic','shadow','upper','underline','strike','fitText'].includes(key))valid(typeof x==='boolean');
+   else return false;return true
+ }
+ function textFormatting(a){
+   const out={};
+   if(a.box!=null){
+     const b=a.box;valid(goodObj(b)&&num(b.fx,0,1)&&num(b.fy,0,1)&&num(b.fw,.001,1)&&num(b.fh,.001,1)&&num(b.rot||0,-360,360)&&b.fx+b.fw<=1.00001&&b.fy+b.fh<=1.00001,'Invalid text box geometry.');
+     out.box={fx:b.fx,fy:b.fy,fw:b.fw,fh:b.fh,rot:b.rot||0}
+   }
+   if(a.runs!=null){
+     valid(str(a.text,20000)&&Array.isArray(a.runs)&&a.runs.length<=20000,'Invalid text formatting.');
+     let prior=0;const outRuns=[];
+     for(const r of a.runs){
+       valid(goodObj(r)&&Number.isInteger(r.start)&&Number.isInteger(r.end)&&r.start>=prior&&r.end>r.start&&r.end<=a.text.length&&goodObj(r.style),'Invalid text selection range.');
+       const style={};for(const [k,v] of Object.entries(r.style)){valid(KS.text.INLINE.includes(k)&&styleValue(k,v),'Invalid text range style.');style[k]=v}
+       prior=r.end;outRuns.push({start:r.start,end:r.end,style})
+     }out.runs=KS.text.normalize(outRuns,a.text.length)
+   }
+   return out
+ }
  function project(v){
   valid(goodObj(v)&&ident(v.id)&&own(KS.TYPES,v.type),'Invalid project.');
   const out={id:v.id,name:safeName(v.name),type:v.type,settings:settings(v.type,v.settings),content:{},extras:{},print:{},updated:num(v.updated,0,1e14)?v.updated:Date.now(),thumb:null};
@@ -62,15 +89,10 @@
    if(a.style!=null){
     valid(goodObj(a.style));const style={};
     for(const [key,x] of Object.entries(a.style)){
-     const opts={align:['left','center','right'],valign:['top','middle','bottom'],frame:['none','sticker','shadow','border','polaroid']};
-     if(opts[key])valid(opts[key].includes(x));
-     else if(key==='color')valid(color(x));
-     else if(key==='font')valid(KS.FONTS.includes(x)||str(x,100));
-     else if(['size','weight','lh','radius'].includes(key))valid(num(x,0,1200));
-     else if(['italic','shadow','upper'].includes(key))valid(typeof x==='boolean');
-     else continue;style[key]=x
+     if(styleValue(key,x))style[key]=x
     }c.style=style
    }
+   Object.assign(c,textFormatting(a));
    if(a.photo!=null){
     const f=a.photo;valid(goodObj(f)&&ident(f.id),'Invalid photo reference.');const ph={id:f.id};
     for(const k of ['zoom','px','py','r'])if(f[k]!=null){valid(num(f[k],k==='zoom'?0:-10000,10000));ph[k]=f[k]}
@@ -162,5 +184,5 @@
   for(const m of meta)KS.photos.meta.set(m.id,m);
   return {projects,stencils,photos:photos.length}
  }
- KS.portable={exportFile,read,restore,uid,clone,refsProject,refsStencil,layer,layers};
+ KS.portable={exportFile,read,restore,uid,clone,refsProject,refsStencil,layer,layers,textFormatting};
 })();

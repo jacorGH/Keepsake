@@ -230,7 +230,7 @@
     }
     ctx.restore();
     const se = selEl();
-    if (se && se.extra) drawHandles(se);
+    if (movable(se)) drawHandles(se);
   }
   KS.photos.onload = () => { requestRender(); };
 
@@ -253,6 +253,8 @@
 
   // ---- added items (extras) ----
   const itemOf = (role) => (S.project.extras[curSurf().key] || []).find((i) => 'x-' + i.id === role);
+  const movable = el => !!(el&&(el.extra||el.type==='text'&&el.role));
+  const placementOf = el => itemOf(el.role) || {fx:el.x/curSurf().w,fy:el.y/curSurf().h,fw:el.w/curSurf().w,fh:el.h/curSurf().h,rot:el.rot||0};
   const HANDLE_PX = 22;
   function localVec(el, pt) {
     let dx = pt.x - (el.x + el.w / 2), dy = pt.y - (el.y + el.h / 2);
@@ -260,7 +262,7 @@
     return [dx, dy];
   }
   function handleAt(el, pt) {
-    if (!el || !el.extra) return null;
+    if (!movable(el)) return null;
     const [dx, dy] = localVec(el, pt), r = HANDLE_PX / view.s;
     if (Math.hypot(dx - el.w / 2, dy - el.h / 2) <= r) return 'resize';
     if (Math.hypot(dx - el.w / 2, dy + el.h / 2) <= r) return 'rotate';
@@ -283,12 +285,18 @@
     dot(w / 2, -hh / 2, '↻');
     ctx.restore();
   }
-  function setItem(role, props, textScale) {
-    const it = itemOf(role);
-    if (!it) return;
-    Object.assign(it, props);
-    if (textScale) { const c = content(role); c.style = Object.assign({}, c.style, { size: Math.max(5, Math.round(textScale * 10) / 10) }); }
-    changed(false);
+  function setItem(role, props, textScale, runs0) {
+    const el=curSurf().elements.find(e=>e.role===role);if(!movable(el))return;
+    const it=itemOf(role),c=content(role);
+    if(it)Object.assign(it,props);
+    else{
+      const box={...placementOf(el),...props};
+      box.fw=clamp(box.fw,.04,1);box.fh=clamp(box.fh,.035,1);
+      box.fx=clamp(box.fx,0,1-box.fw);box.fy=clamp(box.fy,0,1-box.fh);
+      c.box=box
+    }
+    if(textScale){c.style={...c.style,size:clamp(Math.round(textScale.size*textScale.factor*10)/10,5,200)};if(runs0)c.runs=runs0.map(r=>({...r,style:{...r.style,...(r.style.size==null?{}:{size:clamp(Math.round(r.style.size*textScale.factor*10)/10,5,200)})}}))}
+    changed(false);S.textSync?.();
   }
   function addExtra(type) {
     const sf = curSurf();
@@ -350,13 +358,13 @@
     if (pointers.size === 1) {
       const sel = selEl(), hnd = handleAt(sel, pt), hs = hits(pt);
       const top = hnd ? sel : hs[0] || null;
-      gest = { type: 'tap', start: pt, top, handle: hnd, moved: false, photo: top && top.extra ? (dragsInner(top) ? top : null) : hs.find((x) => hasImg(x) && !x.extra) || null };
+      gest = { type: 'tap', start: pt, top, handle: hnd, moved: false, photo: top && movable(top) ? (dragsInner(top) ? top : null) : hs.find((x) => hasImg(x) && !x.extra) || null };
     } else if (pointers.size === 2 && gest) {
       const [a, b] = [...pointers.values()];
       gest.d0 = Math.hypot(a.cx - b.cx, a.cy - b.cy) || 1;
       const t = gest.top;
-      if (t && t.extra && !dragsInner(t)) {
-        gest.type = 'pinchEl'; gest.it0 = Object.assign({}, itemOf(t.role)); gest.size0 = t.size;
+      if (movable(t) && !dragsInner(t)) {
+        gest.type = 'pinchEl'; gest.it0 = {...placementOf(t)}; gest.size0 = t.size;gest.runs0=t.runs?JSON.parse(JSON.stringify(t.runs)):null;
         select(t.role);
       } else if (gest.photo) {
         gest.type = 'pinch'; gest.z0 = gest.photo.photo.zoom || 1;
@@ -375,7 +383,7 @@
       if (gest.type === 'pinch') setPhotoProp(gest.photo.role, { zoom: clamp(gest.z0 * k, 1, 5) });
       else {
         const o = gest.it0, fw = Math.max(0.03, o.fw * k), fh = Math.max(0.03, o.fh * k);
-        setItem(gest.top.role, { fw, fh, fx: o.fx + o.fw / 2 - fw / 2, fy: o.fy + o.fh / 2 - fh / 2 }, gest.top.type === 'text' ? gest.size0 * k : 0);
+        setItem(gest.top.role, { fw, fh, fx: o.fx + o.fw / 2 - fw / 2, fy: o.fy + o.fh / 2 - fh / 2 }, gest.top.type === 'text' ? {size:gest.size0,factor:k} : null,gest.runs0);
       }
       return;
     }
@@ -383,10 +391,10 @@
       gest.moved = true;
       const t = gest.top;
       if (gest.handle) {
-        gest.type = gest.handle; gest.it0 = Object.assign({}, itemOf(t.role)); gest.size0 = t.size; gest.el0 = t;
+        gest.type = gest.handle; gest.it0 = {...placementOf(t)}; gest.size0 = t.size; gest.el0 = t;
         pushHistory();
-      } else if (t && t.extra && !dragsInner(t)) {
-        gest.type = 'move'; gest.it0 = Object.assign({}, itemOf(t.role));
+      } else if (movable(t) && !dragsInner(t)) {
+        gest.type = 'move'; gest.it0 = {...placementOf(t)};
         pushHistory(); select(t.role);
       } else if (gest.photo) {
         gest.type = 'pan';
@@ -414,7 +422,7 @@
       const [lx, ly] = localVec(el, pt);
       const w = Math.max(0.3, Math.abs(lx) * 2), hh = Math.max(0.25, Math.abs(ly) * 2);
       const cx = (o.fx + o.fw / 2) * sf.w, cy = (o.fy + o.fh / 2) * sf.h;
-      setItem(el.role, { fw: w / sf.w, fh: hh / sf.h, fx: (cx - w / 2) / sf.w, fy: (cy - hh / 2) / sf.h }, el.type === 'text' ? gest.size0 * (hh / el.h) : 0);
+      setItem(el.role, { fw: w / sf.w, fh: hh / sf.h, fx: (cx - w / 2) / sf.w, fy: (cy - hh / 2) / sf.h });
     } else if (gest.type === 'rotate') {
       const el = gest.el0, cx = el.x + el.w / 2, cy = el.y + el.h / 2;
       const base = (Math.atan2(-el.h / 2, el.w / 2) * 180) / Math.PI;
@@ -601,8 +609,9 @@
   // ================= DOCK =================
   function renderDock() {
     const body = $('#dockBody');
-    body.innerHTML = '';
+    S.textSync=null;S.textSelection=null;body.innerHTML = '';
     const el = selEl();
+    $('#dock').classList.toggle('text-active',el?.type==='text');
     $('#dockTabs').classList.toggle('hidden', !!el);
     document.querySelectorAll('#dockTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
     if (el && el.type === 'photo') body.append(photoEditor(el));
@@ -844,39 +853,139 @@
       h('p', { class: 'fine' }, 'Works best on plain or white backgrounds. For busy photos on iPhone: open the photo in Photos, long-press the subject → Copy, then tap Paste in Keepsake to get Apple’s cut-out.')));
     try { src = await KS.photos.loadScaled(id, 'none', 700); run(); } catch (e) { status.textContent = 'Couldn’t load the photo.'; }
   }
-  // ---- text editor ----
+  // ---- text editor: inherited box styles + independent format ranges ----
   const TEXT_SWATCHES = ['#111111', '#ffffff', '#26221f', '#8a1c3c', '#b3202f', '#ff5a7a', '#1f3d2b', '#2b3a55', '#a08155', '#ff5a1f'];
   function textEditor(el) {
-    const c = content(el.role);
-    const th = KS.THEMES[S.project.settings.theme] || KS.THEMES.classic;
-    const setStyle = (k, v, live) => {
-      pushHistory(live ? 'st-' + k + el.role : null);
-      c.style = Object.assign({}, c.style, { [k]: v });
-      if (k === 'font' && document.fonts) document.fonts.load(KS.fontStr(Object.assign({}, el, { font: v }), 24)).then(requestRender);
-      changed(!live);
+    const role=el.role,c=content(role),th=KS.THEMES[S.project.settings.theme]||KS.THEMES.classic;
+    let range=null,scope='box',beforeEdit=null,oldText=el.text||'',paragraphs=[];
+    const ta=h('textarea',{rows:3,value:oldText,maxlength:20000,'aria-label':'Card text',class:'rich-input'});
+    const scopeSelect=h('select',{'aria-label':'Format scope'}),scopeNote=h('p',{class:'text-scope-note','aria-live':'polite'});
+    const fitCheck=h('input',{type:'checkbox','aria-label':'Auto-fit text to box'}),fitNote=h('p',{class:'text-fit-note','aria-live':'polite'});
+    const fontPick=h('select',{'aria-label':'Text font'},h('option',{value:''},'Mixed fonts / choose font'),KS.FONTS.map(f=>h('option',{value:f,style:`font-family:"${f}"`},f)));
+    const sizeNumber=h('input',{type:'number',min:5,max:200,step:1,inputmode:'decimal','aria-label':'Font size (pt)',placeholder:'Mixed'});
+    const sizeRange=h('input',{type:'range',min:5,max:200,step:1,'aria-label':'Font size'});
+    const customColor=h('input',{type:'color','aria-label':'Custom text color'});
+    const colors=[...new Set([th.ink,th.accent,...TEXT_SWATCHES])];
+    const colorButtons=colors.map(col=>h('button',{class:'sw',style:`background:${col}`,title:col,'aria-label':'Text color '+col,onclick:()=>inline('color',col)}));
+    const states={};
+    const flags=[['weight','Bold','B'],['italic','Italic','I'],['underline','Underline','U'],['strike','Strikethrough','S'],['shadow','Shadow','Shadow'],['upper','Uppercase','AA']];
+    const flagButtons=flags.map(([k,label,glyph])=>{const b=h('button',{class:'chip text-flag text-'+k,'aria-label':label,onclick:()=>inline(k,k==='weight'?(states[k]>=700?400:700):!states[k])},glyph);states[k]=false;return b});
+    const alignButtons=['left','center','right'].map(a=>h('button',{class:'chip','aria-label':'Align '+a,onclick:()=>boxStyle('align',a)},a[0].toUpperCase()+a.slice(1)));
+    const vertical=h('select',{'aria-label':'Vertical text alignment'},[['top','Top'],['middle','Middle'],['bottom','Bottom']].map(([v,l])=>h('option',{value:v},l)));
+    const spacing=h('input',{type:'range',min:.9,max:2.2,step:.05,'aria-label':'Line spacing'}),spacingVal=h('span',{class:'val'});
+    const liveEl=()=>curSurf().elements.find(e=>e.role===role)||el;
+    function listScopes(){
+      paragraphs=[];let start=0;
+      // Blank lines distinguish message sections; if there are none, treat each line as a section.
+      const sep=/\n\s*\n/.test(ta.value)?/\n[ \t]*\n+/g:/\n/g;
+      for(const m of ta.value.matchAll(sep)){
+        const end=m.index;if(ta.value.slice(start,end).trim())paragraphs.push({start,end});start=end+m[0].length
+      }
+      if(ta.value.slice(start).trim())paragraphs.push({start,end:ta.value.length});
+      scopeSelect.replaceChildren(h('option',{value:'box'},'Entire text box'),h('option',{value:'selection'},'Highlighted text'),...paragraphs.slice(0,30).map((p,i)=>h('option',{value:'p'+i},'Section '+(i+1)+' · '+ta.value.slice(p.start,p.end).replace(/\s+/g,' ').slice(0,28))));
+      if(![...scopeSelect.options].some(o=>o.value===scope))scope='box';
+      scopeSelect.value=scope
+    }
+    function selected(){return scope==='box'||!range||range.start===range.end?null:range}
+    function requireRange(){if(scope!=='box'&&!selected()){toast('Highlight some words above or choose a section.');return false}return true}
+    function applyChange(k,v,live=false,whole=false){
+      if(!whole&&!requireRange())return;
+      const pick=whole?null:selected();
+      pushHistory(live?'text-style-'+role+'-'+k+'-'+(pick?pick.start+'-'+pick.end:'box'):null);
+      if(pick){c.text=ta.value;c.runs=KS.text.apply(ta.value,c.runs,pick.start,pick.end,{[k]:v})}
+      else c.style={...c.style,[k]:v};
+      // Manual size changes really change glyph size; an optional explicit fit remains available.
+      if(k==='size')c.style={...c.style,fitText:false};
+      changed(false);sync();
+      if(k==='font'&&document.fonts){document.fonts.load(KS.fontStr({font:v,weight:700},24)).then(()=>{requestRender();if(S.sel===role)S.textSync?.()}).catch(()=>{})}
+    }
+    const inline=(k,v,live=false)=>applyChange(k,v,live);
+    const boxStyle=(k,v,live=false)=>applyChange(k,v,live,true);
+    function reset(){
+      if(!requireRange())return;pushHistory();
+      const pick=selected();
+      if(pick){c.runs=KS.text.apply(ta.value,c.runs,pick.start,pick.end,{},true);if(!c.runs.length)delete c.runs}
+      else {delete c.style;delete c.runs}
+      changed(false);sync()
+    }
+    function captureSelection(ev){
+      const a=ta.selectionStart,b=ta.selectionEnd;
+      if(b>a){range={start:a,end:b};scope='selection';scopeSelect.value=scope;sync()}
+      else if(document.activeElement===ta&&scope!=='box'&&['click','keyup'].includes(ev?.type)){range=null;scope='box';scopeSelect.value=scope;sync()}
+    }
+    // Native iOS selection, desktop selection and keyboard selection; retain the range after blur.
+    for(const ev of ['select','keyup','click','pointerup','selectionchange'])ta.addEventListener(ev,captureSelection);
+    S.textSelection=()=>{if(document.activeElement===ta)captureSelection()};
+    ta.addEventListener('beforeinput',()=>{beforeEdit={start:ta.selectionStart,end:ta.selectionEnd}});
+    ta.addEventListener('input',()=>{
+      pushHistory('txt-'+role);const next=ta.value;
+      c.runs=KS.text.edit(oldText,next,c.runs,beforeEdit);if(!c.runs.length)delete c.runs;
+      c.text=next;oldText=next;beforeEdit=null;range=null;scope='box';listScopes();changed(false);sync()
+    });
+    scopeSelect.onchange=()=>{
+      scope=scopeSelect.value;
+      if(scope==='box'){range=null;try{ta.setSelectionRange(ta.selectionEnd,ta.selectionEnd)}catch{}}
+      else if(scope.startsWith('p')){range={...paragraphs[Number(scope.slice(1))]};try{ta.setSelectionRange(range.start,range.end)}catch{}}
+      else if(ta.selectionEnd>ta.selectionStart)range={start:ta.selectionStart,end:ta.selectionEnd};
+      sync()
     };
-    const ta = h('textarea', { rows: 3, value: el.text, oninput: (e) => { pushHistory('txt-' + el.role); c.text = e.target.value; changed(false); } });
-    const sizeVal = h('span', { class: 'val' }, Math.round(el.size) + ' pt');
-    return h('div', { class: 'panel' },
-      h('div', { class: 'ed-sub' }, h('b', null, 'Text'), btn('Done', () => { S.sel = null; renderDock(); requestRender(); }, 'primary small')),
+    fontPick.onchange=()=>{if(fontPick.value)inline('font',fontPick.value)};
+    sizeRange.oninput=()=>inline('size',+sizeRange.value,true);
+    sizeNumber.onchange=()=>{if(sizeNumber.value!=='')inline('size',clamp(+sizeNumber.value,5,200))};
+    customColor.onchange=()=>inline('color',customColor.value);
+    fitCheck.onchange=()=>boxStyle('fitText',fitCheck.checked);
+    vertical.onchange=()=>boxStyle('valign',vertical.value);
+    spacing.oninput=()=>boxStyle('lh',+spacing.value,true);
+    // Geometry sliders for every text box, including the original template message.
+    const geomInputs={},geomFields=[],labels={fw:'Box width',fh:'Box height',fx:'Horizontal position',fy:'Vertical position',rot:'Rotation'};
+    for(const key of Object.keys(labels)){
+      const value=h('span',{class:'val'}),input=h('input',{type:'range',min:key==='rot'?-180:key==='fw'||key==='fh'?4:0,max:key==='rot'?180:100,step:1,'aria-label':labels[key]});
+      geomInputs[key]={input,value};geomFields.push(h('label',{class:'layer-range'},h('span',null,labels[key],value),input));
+      input.oninput=()=>{
+        const p=placementOf(liveEl()),n=+input.value;pushHistory('text-box-'+role+'-'+key);
+        const props=key==='fw'?{fw:n/100,fx:clamp(p.fx+(p.fw-n/100)/2,0,1-n/100)}:key==='fh'?{fh:n/100,fy:clamp(p.fy+(p.fh-n/100)/2,0,1-n/100)}:key==='fx'?{fx:(1-p.fw)*n/100}:key==='fy'?{fy:(1-p.fh)*n/100}:{rot:n};
+        setItem(role,props)
+      }
+    }
+    function sync(){
+      if(!ta.isConnected&&S.sel!==role)return;
+      const e=liveEl(),pick=selected(),v=pick?KS.text.common(ta.value,c.runs,e,pick.start,pick.end):e;
+      scopeNote.textContent=pick?'Formatting only: “'+ta.value.slice(pick.start,pick.end).replace(/\s+/g,' ').slice(0,80)+(pick.end-pick.start>80?'…':'')+'”':scope==='box'?'Formatting the box defaults. Highlight words or choose a section for individual styling.':'Highlight words in the text above, or choose a section.';
+      fontPick.value=KS.FONTS.includes(v.font)?v.font:'';fontPick.style.fontFamily=v.font||'inherit';
+      if(document.activeElement!==sizeNumber)sizeNumber.value=v.size==null?'':Math.round(v.size*10)/10;
+      sizeRange.value=v.size??e.size;customColor.value=/^#[a-f0-9]{6}$/i.test(v.color||'')?v.color:'#153a51';
+      colorButtons.forEach((b,i)=>{b.classList.toggle('on',v.color===colors[i]);b.setAttribute('aria-pressed',String(v.color===colors[i]))});
+      flags.forEach(([key],i)=>{states[key]=v[key];const on=key==='weight'?v.weight>=700:!!v[key];flagButtons[i].classList.toggle('on',on);flagButtons[i].setAttribute('aria-pressed',String(on))});
+      alignButtons.forEach((b,i)=>{const on=(e.align||'center')===['left','center','right'][i];b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))});
+      fitCheck.checked=e.fitText!==false;vertical.value=e.valign||'middle';spacing.value=e.lh||1.2;spacingVal.textContent=Number(e.lh||1.2).toFixed(2);
+      const result=KS.text.layout(e);
+      fitNote.classList.toggle('text-overflow',result.overflow);
+      fitNote.textContent=result.overflow?'Text is too large for this box. Enlarge the box, reduce the size, or enable Auto-fit.':result.scale<.999?'Auto-fit: displaying at '+Math.round(result.scale*100)+'% of requested size. Turn off to use exact sizes.':'Text fits · '+(e.fitText===false?'exact size':'auto-fit on');
+      const p=placementOf(e);
+      for(const k of Object.keys(geomInputs)){
+        const {input,value}=geomInputs[k];
+        const n=k==='fx'?(1-p.fw>.001?p.fx/(1-p.fw)*100:0):k==='fy'?(1-p.fh>.001?p.fy/(1-p.fh)*100:0):k==='rot'?p.rot||0:p[k]*100;
+        input.value=Math.round(clamp(n,k==='rot'?-180:0,k==='rot'?180:100));
+        value.textContent=k==='fw'?inch(e.w):k==='fh'?inch(e.h):k==='rot'?Math.round(n)+'°':Math.round(n)+'%';
+      }
+    }
+    const panel=h('div',{class:'panel text-panel'},
+      h('div',{class:'ed-sub'},h('b',null,'Text'),btn('Done',()=>{S.sel=null;renderDock();requestRender()},'primary small')),
       ta,
-      h('div', { class: 'field' }, h('label', null, 'Font'),
-        h('div', { class: 'chips' }, KS.FONTS.map((f) => h('button', { class: 'chip' + (el.font === f ? ' on' : ''), style: `font-family:'${f}'`, onclick: () => setStyle('font', f) }, f)))),
-      h('div', { class: 'field' }, h('label', null, 'Size', sizeVal),
-        h('input', { type: 'range', min: 6, max: 160, step: 1, value: el.size, oninput: (e) => { sizeVal.textContent = e.target.value + ' pt'; setStyle('size', parseFloat(e.target.value), true); } })),
-      h('div', { class: 'field' }, h('label', null, 'Color'),
-        h('div', { class: 'swatches' }, [...new Set([th.ink, th.accent, ...TEXT_SWATCHES])].map((col) => h('button', { class: 'sw' + (el.color === col ? ' on' : ''), style: `background:${col}`, onclick: () => setStyle('color', col) })),
-          h('label', { class: 'sw custom' }, h('input', { type: 'color', value: el.color, onchange: (e) => setStyle('color', e.target.value) })))),
-      h('div', { class: 'btn-row' },
-        ['left', 'center', 'right'].map((a) => h('button', { class: 'chip' + ((el.align || 'center') === a ? ' on' : ''), onclick: () => setStyle('align', a) }, { left: 'Left', center: 'Center', right: 'Right' }[a])),
-        h('button', { class: 'chip' + (el.weight >= 700 ? ' on' : ''), onclick: () => setStyle('weight', el.weight >= 700 ? 400 : 700) }, h('b', null, 'B')),
-        h('button', { class: 'chip' + (el.italic ? ' on' : ''), onclick: () => setStyle('italic', !el.italic) }, h('i', null, 'I')),
-        h('button', { class: 'chip' + (el.shadow ? ' on' : ''), onclick: () => setStyle('shadow', !el.shadow) }, 'Shadow'),
-        h('button', { class: 'chip' + (el.upper ? ' on' : ''), onclick: () => setStyle('upper', !el.upper) }, 'AA')),
-      h('div', { class: 'btn-row' },
-        btn('Reset style', () => { pushHistory(); delete c.style; changed(true); }),
-        btn('Clear text', () => { pushHistory(); c.text = ''; changed(true); })),
-      el.extra ? extraActions(el) : null);
+      h('div',{class:'text-scope'},h('label',null,'Format',scopeSelect),scopeNote),
+      h('div',{class:'text-quick'},
+        h('label',{class:'text-font'},'Font',fontPick),
+        h('label',{class:'text-size'},'Size (pt)',sizeNumber)),
+      sizeRange,
+      h('div',{class:'text-fit'},h('label',{class:'text-fit-check'},fitCheck,' Auto-fit text to box'),fitNote),
+      h('div',{class:'chips text-flags'},flagButtons),
+      h('div',{class:'field'},h('label',null,'Color'),h('div',{class:'swatches'},colorButtons,h('label',{class:'sw custom',title:'Custom color'},customColor))),
+      h('details',{class:'text-details'},h('summary',null,'Alignment & spacing (whole box)'),h('div',{class:'btn-row'},alignButtons),h('label',{class:'text-font'},'Vertical alignment',vertical),h('div',{class:'field'},h('label',null,'Line spacing',spacingVal),spacing)),
+      h('details',{class:'text-details'},h('summary',null,'Text box position & size'),h('p',{class:'hint'},'Drag the text box to move it. Drag the corner handles to resize or rotate. Pinch to scale the box and text.'),h('div',{class:'text-geometry'},geomFields),
+       !el.extra?btn('Reset template position',()=>{pushHistory();delete c.box;changed(false);sync()},'small'):null),
+      h('div',{class:'btn-row'},btn('Reset formatting',reset),btn('Clear text',()=>{pushHistory();c.text='';delete c.runs;ta.value=oldText='';range=null;scope='box';listScopes();changed(false);sync()})),
+      el.extra?extraActions(el):null);
+    listScopes();S.textSync=sync;sync();return panel
   }
 
   // ================= PRINT / EXPORT =================
@@ -925,11 +1034,12 @@
       });
       const missing = emptySlots().length;
       const B = (label, fn, cls) => { const b = btn(label, fn, cls); b.disabled = !prep.res; b.dataset.needs = '1'; return b; };
-      body.append(
+      body.append(...[
         h('div', { class: 'sheet-head' }, h('h3', null, 'Print'), h('button', { class: 'icon-btn', onclick: closeModal }, '✕')),
+        KS.text.overflows(S.built).length?h('p',{class:'warn'},'Some text is larger than its box and may be clipped. Enlarge the box or enable Auto-fit before printing.'):null,
         missing ? h('p', { class: 'warn' }, `${missing} photo spot${missing > 1 ? 's are' : ' is'} still empty — ${missing > 1 ? 'they' : 'it'}’ll print blank.`) : null,
         ['card','flat'].includes(S.project.type)?btn('Extras · Paper pop-up kit',pop.kit,'wide'):null, previews,
-        h('ul', { class: 'steps' }, INSTR[S.project.type](S.project.settings).map((t) => h('li', null, t))));
+        h('ul', { class: 'steps' }, INSTR[S.project.type](S.project.settings).map((t) => h('li', null, t)))].filter(Boolean));
       if (duplex) {
         const setPo = (k, v, rerender) => { po[k] = v; scheduleSave(); render(); if (rerender) prepare(); };
         body.append(
@@ -1064,6 +1174,8 @@
   }
   function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; prep.token++; }
 
+  document.addEventListener('selectionchange',()=>S.textSelection?.());
+
   // ================= WIRING =================
   async function init() {
     try {
@@ -1097,7 +1209,7 @@
     });
     document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && S.project && !/textarea|input/i.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
     document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
-    KS.loadFonts().then(requestRender);
+    KS.loadFonts().then(()=>{requestRender();S.textSync?.()});
     if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', requestRender);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
