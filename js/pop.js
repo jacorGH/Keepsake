@@ -122,8 +122,8 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    return out
  }
  // Perspective projection around the spine. The two halves of the inner spread meet at x=0.
- function frame(c,p,id,t,back=false,cam){
-   if(!back&&P.isClassic(id)&&p.left&&p.paperTextures){P.frame(c,p,id,t,cam);return}
+ function frame(c,p,id,t,back=false,cam,opts){
+   if(!back&&P.isClassic(id)&&p.left&&p.paperTextures){P.frame(c,p,id,t,cam,opts);return}
    const W=c.canvas.width,H=c.canvas.height,ar=p.front.width/p.front.height;
    const u=clamp(t/.95),q=u*u*(3-2*u),a=q*Math.PI,cos=Math.cos(a),sin=Math.sin(a);
    const wide=!!p.inside&&!back;
@@ -183,25 +183,25 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    try{p=await pages(b)}catch(e){toast(e.message);return}
    const el=canvas(1200,1200),c=el.getContext('2d'),title=h('h2',null,'A card for you');
    const cam=P.camera();
-   let raf,opened=false,reverse=false,reading=false,foldTime=6;
+   let raf,opened=false,reverse=false,reading=false,foldTime=6,foldFraction=1;
    const guide=h('p',{class:'orbit-hint'},'Drag to rotate · Pinch or scroll to zoom');
    const controls=h('div',{class:'orbit-controls'});
    const foldSlider=h('input',{type:'range',min:0,max:100,step:1,value:100,'aria-label':'Card opening angle'});
    const foldControl=h('label',{class:'orbit-fold'},h('span',null,'Open angle'),foldSlider);
-   foldSlider.oninput=()=>{foldTime=Number(foldSlider.value)/100*1.42;drawOrbit()};
+   foldSlider.oninput=()=>{foldFraction=Number(foldSlider.value)/100;foldTime=foldFraction*1.42;drawOrbit()};
    function orbitVisible(show){controls.classList.toggle('hidden',!show);guide.classList.toggle('hidden',!show);el.classList.toggle('orbit-active',show);foldControl.classList.toggle('hidden',!show||!p.left||!P.isClassic(id))}
    function setOpen(){opened=true;reverse=false;reading=false;open.textContent='Replay';title.textContent='';orbitVisible(true)}
    function drawOrbit(){
      cancelAnimationFrame(raf);if(!opened||reverse||reading)return;
-     if(p.left)frame(c,p,id,P.isClassic(id)?foldTime:6,false,cam);
+     if(p.left)frame(c,p,id,P.isClassic(id)?foldTime:6,false,cam,P.isClassic(id)?{openFraction:foldFraction,fixedCamera:true}:undefined);
      else P.frame3D(c,{front:p.back||p.front,back:p.front},id,6,cam);
    }
    function play(){
-     cancelAnimationFrame(raf);el.height=1200;P.resetCamera(cam);foldTime=6;foldSlider.value=100;setOpen();
+     cancelAnimationFrame(raf);el.height=1200;P.resetCamera(cam);foldTime=6;foldFraction=1;foldSlider.value=100;setOpen();
      const start=performance.now(),duration=P.isClassic(id)?1.45:6;
      function run(now){
        const t=Math.min(duration,(now-start)/1000);
-       if(P.isClassic(id)){foldTime=t;foldSlider.value=Math.round(Math.min(t/1.42,1)*100)}
+       if(P.isClassic(id)){foldTime=t;const q=Math.min(t/1.42,1);foldFraction=q*q*(3-2*q);foldSlider.value=Math.round(foldFraction*100)}
        frame(c,p,id,t,false,cam);if(t<duration)raf=requestAnimationFrame(run);else if(!p.left)drawOrbit();
      }
      if(matchMedia('(prefers-reduced-motion: reduce)').matches&&open.dataset.tried!=='1')drawOrbit();
@@ -210,6 +210,18 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    }
    const open=btn('Open card',play,'primary');
    function still(t,back=false){cancelAnimationFrame(raf);el.height=1200;P.resetCamera(cam);frame(c,p,id,t,back,cam);reverse=back;reading=false;opened=t>0;open.textContent=opened?'Replay':'Open card';title.textContent=opened?'':'A card for you';orbitVisible(opened&&!reverse)}
+   function closeCard(){
+     if(!P.isClassic(id)||!p.left||!opened||reverse||reading){still(0);return}
+     cancelAnimationFrame(raf);
+     const first=foldFraction,start=performance.now(),duration=Math.max(220,1000*first);
+     function run(now){
+       const q=Math.min(1,(now-start)/duration),e=first*(1-q*q*(3-2*q));
+       foldFraction=e;foldTime=e*1.42;foldSlider.value=Math.round(e*100);
+       frame(c,p,id,foldTime,false,cam,{openFraction:e,cameraBlend:1-q});
+       if(q<1)raf=requestAnimationFrame(run);else still(0)
+     }
+     raf=requestAnimationFrame(run)
+   }
    el.onclick=()=>{if(!opened||reverse||reading)play()};
    el.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&(!opened||reverse||reading)){e.preventDefault();play()}});
    const change=P.orbit(el,cam,drawOrbit,{active:()=>opened&&!reverse&&!reading});
@@ -217,8 +229,8 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    for(const [node,label] of [[rotateLeft,'Rotate left'],[rotateRight,'Rotate right'],[zoomOut,'Zoom out'],[zoomIn,'Zoom in']]){node.setAttribute('aria-label',label);node.title=label}
    controls.append(rotateLeft,rotateRight,zoomOut,zoomIn,btn('Reset view',()=>change('Home'),'small'));
    const read=btn('Read',()=>{cancelAnimationFrame(raf);title.textContent='';opened=true;reading=true;reverse=false;open.textContent='Replay';orbitVisible(false);el.height=1750;frame(c,{front:p.note},'plain',0)});
-   const box=h('div',{class:'viewer'},h('img',{src:'icons/brand.png',width:42,height:42,alt:'Keepsake'}),title,el,guide,controls,foldControl,h('div',{class:'btn-row viewer-actions'},open,p.note?read:null,btn('Cover',()=>still(0)),p.back?btn(p.inside?'Back':'Note',()=>still(6,true)):null,
-     btn(recipient?'Make a card':'Done',()=>{cancelAnimationFrame(raf);box.remove();if(recipient)leave()})));
+   const box=h('div',{class:'viewer'},h('img',{src:'icons/brand.png',width:42,height:42,alt:'Keepsake'}),title,el,guide,controls,foldControl,h('div',{class:'btn-row viewer-actions'},open,p.note?read:null,btn('Cover',closeCard),p.back?btn(p.inside?'Back':'Note',()=>still(6,true)):null,
+     btn(recipient?'Make a card':'Done',()=>{cancelAnimationFrame(raf);box.remove();if(recipient)leave()})),!recipient&&P.isClassic(id)&&S.project?btn('Edit pop-up pieces',()=>{cancelAnimationFrame(raf);box.remove();KS.designer.edit({S,openModal,closeModal,pushHistory,changed,toast})},'small'):null);
    document.body.append(box);still(0);open.focus()
 
  }

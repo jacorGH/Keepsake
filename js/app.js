@@ -755,6 +755,7 @@
     return h('div', { class: 'panel' }, head,
       h('div', { class: 'field' }, h('label', null, 'Zoom'), zoom),
       h('div', { class: 'btn-row scroll' },
+        btn('Crop photo', () => cropPhoto(el), 'primary'),
         btn('Rotate ⟳', () => { upd({ r: ((ph.r || 0) + 90) % 360, px: 0, py: 0 }); }),
         btn(ph.fit === 'contain' ? 'Fill spot' : 'Fit whole photo', () => { upd({ fit: ph.fit === 'contain' ? 'cover' : 'contain', px: 0, py: 0 }); renderDock(); }),
         btn('✂︎ Remove background', () => cutoutModal(el), 'primary'),
@@ -781,6 +782,16 @@
       !['polaroid', 'sticker', 'shadow'].includes(el.frame) || KS.photos.meta.get(el.photo && el.photo.id)?.alpha === false ? h('div', { class: 'field' }, h('label', null, 'Rounded corners', rv),
         h('input', { type: 'range', min: 0, max: 1.5, step: 0.02, value: el.radius || 0, oninput: (e) => { const v = parseFloat(e.target.value); rv.textContent = inch(v); setS('radius', v, true); } })) : null,
       extraActions(el));
+  }
+
+  function cropPhoto(el) {
+    const role=el.role,id=el.photo.id,meta=KS.photos.meta.get(id);
+    KS.crop.edit({id,openModal,close:closeModal,toast,onApply:async cv=>{
+      const m=await KS.photos.saveCanvas(cv,!!meta?.alpha,(meta?.name||'Photo')+' (cropped)');
+      const previous=content(role).photo||{};pushHistory();assign(role,m.id);
+      Object.assign(content(role).photo,{filter:previous.filter||'none',r:previous.r||0,fit:previous.fit||'cover'});
+      closeModal();changed(true);toast('Cropped photo saved. Original kept.');
+    }});
   }
 
   // ---- background remover ----
@@ -1045,10 +1056,10 @@
   }
 
   // ================= MODAL =================
-  function openModal(node) {
+  function openModal(node, dismiss = closeModal) {
     const m = $('#modal');
     m.innerHTML = '';
-    m.append(h('div', { class: 'backdrop', onclick: closeModal }), node);
+    m.append(h('div', { class: 'backdrop', onclick: dismiss }), node);
     m.classList.remove('hidden');
   }
   function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; prep.token++; }

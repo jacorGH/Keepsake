@@ -8,6 +8,7 @@
   cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
   unit(a){return V.mul(a,1/(Math.hypot(...a)||1))}
  };
+ const placement={x:[-.94,.86],y:[-.20,1.13]};
  const camera=()=>({yaw:-.23,pitch:.52,zoom:1.08});
  const reset=o=>Object.assign(o,camera());
  const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
@@ -77,12 +78,51 @@
    c.restore()
   }
  }
- function frame(c,p,id,t,cam=camera(),back=false){
+ // A continuous book-space fold: each artwork half folds around its center,
+ // with every point remaining in the angular gap between the two leaves.
+ // The fully open coordinates are unchanged for existing designs.
+ function layerGeometry(l,ratio,e){
+   const ww=l.size*.83,hh=ww*l.tex.height/l.tex.width,x=l.x+.045;
+   const y=clamp((.5-l.y)*ratio*.75-.035-(l.depth-.18)*.23,-ratio/2+.035,ratio/2-.035);
+   const z=.035+l.depth*.11,fold=l.piece==='photo'||l.piece==='drawn'?0:.038;
+   const hw=Math.min(ww/2,.89),height=Math.min(hh,ratio-.07);
+   const r0=clamp(Math.abs(x),.045,.955-hw),y0=clamp(y,-ratio/2+.035,ratio/2-.035-height);
+   const angle=e*Math.PI,unfold=Math.sin(e*Math.PI/2),lay=Math.cos(e*Math.PI/2);
+   // Radius and axial position move toward the open pose as the paper
+   // rises. The angular coordinate is driven by the actual cover hinge.
+   function point(X,Y,Z,R,Yclosed){
+     const theta=clamp(Math.atan2(Math.max(0,Z),X),0,Math.PI);
+     const radius=mix(R,Math.hypot(X,Z),unfold);
+     const a=theta*e;
+     return [radius*Math.cos(a),mix(Yclosed,Y,unfold),radius*Math.sin(a)+.006*lay];
+   }
+   const artPoint=(u,v)=>point(x+(u-.5)*ww,y+(u===.5?fold:0),z+(1-v)*hh,r0+Math.abs(u-.5)*2*hw,y0+(1-v)*height);
+   // Both halves share the exact same center-fold vertices.
+   const a=artPoint(0,0),b=artPoint(.5,0),d=artPoint(1,0),A=artPoint(0,1),B=artPoint(.5,1),D=artPoint(1,1);
+   const tabw=Math.min(.14,ww*.27),mount=Math.max(.07,l.depth*.42);
+   const tab=(side,top)=>{
+     const X=x+side*tabw/2,Y=top?y:y+mount,Z=top?z:.006;
+     return point(X,Y,Z,clamp(r0+side*tabw/2,.018,.98),clamp(y0+(top?0:mount),-ratio/2+.018,ratio/2-.018))
+   };
+   return {faces:[[a,b,B,A],[b,d,D,B]],tab:[tab(-1,true),tab(1,true),tab(1,false),tab(-1,false)],anchor:[x,y,z],ratio,angle};
+ }
+ const alphaCache=new WeakMap();
+ function opaqueAt(tex,u,v){
+   if(tex===blank)return true;
+   let m=alphaCache.get(tex);if(!m){const cv=canvas(128,128),ctx=cv.getContext('2d',{willReadFrequently:true});ctx.drawImage(tex,0,0,128,128);m=ctx.getImageData(0,0,128,128).data;alphaCache.set(tex,m)}
+   return m[(clamp(Math.floor(v*128),0,127)*128+clamp(Math.floor(u*128),0,127))*4+3]>=90
+ }
+ function canvasPoint(el,e){
+   const r=el.getBoundingClientRect(),k=Math.min(r.width/el.width,r.height/el.height);
+   return [(e.clientX-r.left-(r.width-el.width*k)/2)/k,(e.clientY-r.top-(r.height-el.height*k)/2)/k]
+ }
+ function frame(c,p,id,t,cam=camera(),back=false,opts={}){
+
    const W=c.canvas.width,H=c.canvas.height,ratio=p.front.height/p.front.width;
-   const folded=!!p.left&&!back,q=clamp(t/1.42,0,1),e=q*q*(3-2*q);
-   const strength=clamp((e-.14)/.83,0,1),rise=strength*strength*(3-2*strength);
-   const angle=folded?e*(Math.PI-.035):0,co=Math.cos(angle),si=Math.sin(angle);
-   const yaw=folded?mix(0,cam.yaw,e):cam.yaw, pitch=folded?mix(1.48,cam.pitch,e):clamp(cam.pitch+.45,.16,1.54);
+   const folded=!!p.left&&!back,q=clamp(t/1.42,0,1),e=opts.openFraction==null?q*q*(3-2*q):clamp(opts.openFraction,0,1);
+   const angle=folded?e*Math.PI:0,co=Math.cos(angle),si=Math.sin(angle);
+   const cameraBlend=opts.cameraBlend??(opts.fixedCamera?1:e);
+   const yaw=folded?mix(0,cam.yaw,cameraBlend):cam.yaw, pitch=folded?mix(1.48,cam.pitch,cameraBlend):clamp(cam.pitch+.45,.16,1.54);
    const target=folded?[mix(.5,.04,e),0,mix(0,.31,e)]:[.5,0,0];
    const distance=(folded?mix(2.1,3.15,e):2.2)/cam.zoom;
    const eye=V.add(target,[Math.sin(yaw)*Math.cos(pitch)*distance,-Math.cos(yaw)*Math.cos(pitch)*distance,Math.sin(pitch)*distance]);
@@ -93,7 +133,7 @@
    };
    const meshes=[],yTop=ratio/2,yBottom=-ratio/2;
    const rgb=(r,g,b)=>[r/255,g/255,b/255],paper=rgb(228,213,184);
-   const quad=(pts,tex=blank,tint=[1,1,1],uv)=>meshes.push({pts,tex,tint,uv});
+   const quad=(pts,tex=blank,tint=[1,1,1],uv,layer)=>meshes.push({pts,tex,tint,uv,layer});
    const rect=(x0,x1,y0,y1,z)=>[[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]];
    const edge=(a,b,z=.012)=>quad([a,b,V.add(b,[0,0,-z]),V.add(a,[0,0,-z])],blank,paper);
    const page=rect(0,1,yTop,yBottom,0);
@@ -110,21 +150,13 @@
      const facing=V.dot(normal,V.sub(eye,outside[0]));
      if(facing>=0)quad(outside,p.front,[.99,.99,.99]);else quad(inside,p.left,[.96,.97,.96]);
      quad(rect(-.007,.007,yTop,yBottom,.009),blank,rgb(179,161,125));
-     if(e>.12){
+     if(e>0.0001){
       const sprites=p.paperTextures||[];
       for(let i=0;i<sprites.length;i++){
-       const l=sprites[i],img=l.tex,r=img.height/img.width,ww=l.size*.83,hh=ww*r;
-       const x=l.x+.045,y=(.5-l.y)*ratio*.75-.035-(l.depth-.18)*.23;
-       const lifting=clamp(rise*1.1-i*.025,0,1),phi=lifting*Math.PI/2;
-       const base=.035+l.depth*.11*lifting,high=hh*Math.sin(phi),lean=hh*Math.cos(phi)*.8;
-       const fold=l.piece==='photo'||l.piece==='drawn'?0:.038*lifting;
-       const a=[x-ww/2,y+lean,base+high],b=[x,y+lean+fold,base+high],d=[x+ww/2,y+lean,base+high];
-       const A=[x-ww/2,y,base],B=[x,y+fold,base],D=[x+ww/2,y,base];
-       const tabw=Math.min(.14,ww*.27),mount=Math.max(.07,l.depth*.42),tabz=base+.065*lifting;
-       quad([[x-tabw/2,y,tabz],[x+tabw/2,y,tabz],[x+tabw/2,y+mount,0.008],[x-tabw/2,y+mount,0.008]],blank,rgb(226,212,182));
-       quad([[x-tabw/2,y+fold,.009],[x+tabw/2,y+fold,.009],[x+tabw/2,y+mount,.009],[x-tabw/2,y+mount,.009]],blank,rgb(238,225,200));
-       quad([a,b,B,A],img,[1,1,1],[[0,0],[.5,0],[.5,1],[0,1]]);
-       quad([b,d,D,B],img,[.91,.93,.92],[[.5,0],[1,0],[1,1],[.5,1]]);
+       const l=sprites[i],g=layerGeometry(l,ratio,e);
+       quad(g.tab,blank,rgb(226,212,182),undefined,i);
+       quad(g.faces[0],l.tex,[1,1,1],[[0,0],[.5,0],[.5,1],[0,1]],i);
+       quad(g.faces[1],l.tex,[.91,.93,.92],[[.5,0],[1,0],[1,1],[.5,1]],i);
       }
      }
    }else if(p.back){
@@ -136,7 +168,37 @@
    c.save();c.shadowColor='#263d3c55';c.shadowBlur=Math.min(W,H)*.035;c.shadowOffsetY=Math.min(W,H)*.025;
    c.fillStyle='#354c3925';c.beginPath();sh.forEach((v,i)=>i?c.lineTo(v[0],v[1]):c.moveTo(v[0],v[1]));c.closePath();c.fill();c.restore();
    let rendered=false;try{rendered=!!engine()?.draw(c,meshes,proj)}catch(err){console.warn('Keepsake 3D: switched to canvas projection',err);gpu=null}
-   if(!rendered)fallback(c,meshes,proj)
+   if(!rendered)fallback(c,meshes,proj);
+   const screen=proj.screen.bind(proj);
+   // Highlight only in the authoring preview, never in a sent card or GIF.
+   if(opts.selected!=null&&e>.999){
+     const selected=meshes.filter(m=>m.layer===opts.selected&&m.tex!==blank);
+     c.save();c.lineWidth=Math.max(2,W*.003);c.strokeStyle='#087f94';c.setLineDash([7,5]);
+     for(const m of selected){c.beginPath();m.pts.map(screen).forEach((v,i)=>i?c.lineTo(v[0],v[1]):c.moveTo(v[0],v[1]));c.closePath();c.stroke()}
+     c.restore()
+   }
+   return {ratio,screen,meshes,pick(px,py){
+      let hit=null,best=Infinity;
+      for(const m of meshes){
+       const q=m.pts.map(screen),uv=m.uv||[[0,0],[1,0],[1,1],[0,1]];
+       for(const [i,j,k] of [[0,1,2],[0,2,3]]){
+        const [a,b,d]=[q[i],q[j],q[k]],ux=b[0]-a[0],uy=b[1]-a[1],vx=d[0]-a[0],vy=d[1]-a[1],det=ux*vy-uy*vx;
+        if(Math.abs(det)<1e-7)continue;
+        const s=((px-a[0])*vy-(py-a[1])*vx)/det,t=(ux*(py-a[1])-uy*(px-a[0]))/det;
+        if(s<0||t<0||s+t>1)continue;
+        const weights=[(1-s-t)/a[2],s/b[2],t/d[2]],sum=weights.reduce((a,b)=>a+b,0),depth=1/sum;
+        if(depth>=best)continue;
+        const coord=[0,1].map(axis=>[i,j,k].reduce((v,index,n)=>v+uv[index][axis]*weights[n]/sum,0));
+        if(!opaqueAt(m.tex,...coord))continue;
+        best=depth;hit={index:m.layer,depth,point:[0,1,2].map(axis=>[i,j,k].reduce((v,index,n)=>v+m.pts[index][axis]*weights[n]/sum,0))};
+       }
+      }
+      return hit?.index==null?null:hit
+   },onPlane(px,py,z){
+     const ray=V.add(f,V.add(V.mul(right,(px-W/2)/scale),V.mul(up,(H/2-py)/scale)));
+     if(Math.abs(ray[2])<.005)return null;
+     const d=(z-eye[2])/ray[2];return d>0?V.add(eye,V.mul(ray,d)):null
+   }}
  }
  // One reusable orbit controller for the recipient viewer and designer preview.
  function orbit(el,cam,onChange,{active=()=>true,tap=()=>{}}={}){
@@ -170,5 +232,5 @@
   el.addEventListener('keydown',ev=>{if(active()&&change(ev.key))ev.preventDefault()});
   return change
  }
- P.camera=camera;P.resetCamera=reset;P.orbit=orbit;P.frame3D=frame;
+ P.camera=camera;P.resetCamera=reset;P.orbit=orbit;P.frame3D=frame;P.layerGeometry=layerGeometry;P.canvasPoint=canvasPoint;P.placement=placement;
 })();

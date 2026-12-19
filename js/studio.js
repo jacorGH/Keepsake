@@ -228,6 +228,7 @@
   const picker=el('input',{type:'file',accept:'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/*',hidden:true,'aria-label':'Choose artwork image'}),fileLabel=el('p',{class:'hint'},'No image selected'),count=select(counts,String(grid[layout]?layout:1),'Sheet grid'),remove=el('input',{type:'checkbox',checked:true}),auto=el('input',{type:'checkbox',checked:true}),tol=el('input',{type:'range',min:12,max:86,value:38,'aria-label':'Background removal strength'}),name=el('input',{type:'text',maxlength:100,placeholder:'Stencil or artwork set name','aria-label':'Artwork set name',value:'My new stencil'}),status=el('p',{class:'hint','aria-live':'polite'}),thumbs=el('div',{class:'sheet-cutouts'}),overview=el('div',{class:'import-overview hidden'}),mode=select([['add','Add to current layers'],['replace','Replace current layers']],'add','Import placement'),go=btn(designer?'Import selected layers':'Create editable stencil',save,'primary wide');
   const effect=select(artFilters,'original','Artwork filter'),strength=el('input',{type:'range',min:0,max:100,value:100,'aria-label':'Filter strength'}),ink=el('input',{type:'color',value:'#006676','aria-label':'Silhouette color'}),filterNote=el('p',{class:'hint','aria-live':'polite'}),strengthField=field('Filter strength',strength),inkField=field('Silhouette color',ink),filterBox=el('div',{class:'art-filter-box hidden'},el('h4',null,'Artwork filters'),el('div',{class:'source-filter-grid'},field('Effect',effect),inkField),strengthField,filterNote,btn('Reset artwork filter',()=>{effect.value='original';strength.value=100;renderFilters()},'small'));
   let src=null,pieces=[],choices=[],busy=false,loadedName='',currentCount=Number(count.value);
+  const cropBtn=btn('Crop source image',()=>{if(!src||busy)return;KS.crop.edit({source:src,openModal,close:()=>openModal(body),toast,title:'Crop source image',onApply:async cropped=>{src=cropped;fileLabel.textContent=loadedName+' · '+src.width+' × '+src.height+' px (cropped)';openModal(body);build()}})},'small');cropBtn.disabled=true;
   function renderFilters(){
    const kind=effect.value,shape=['silhouette','solid','outline'].includes(kind);
    inkField.classList.toggle('hidden',kind!=='solid');
@@ -264,7 +265,7 @@
     }filterBox.classList.remove('hidden');renderFilters();setStatus()
    }catch(e){status.textContent=e.message;go.disabled=true}
   }
-  picker.onchange=async()=>{const f=picker.files[0];if(!f)return;busy=true;go.disabled=true;status.textContent='Preparing image…';try{src=await decode(f);loadedName=f.name;fileLabel.textContent=f.name+' · '+src.width+' × '+src.height+' px';name.value=suggestions?.name||f.name.replace(/\.[^.]+$/,'').slice(0,100)||'New stencil';choices=[];build()}catch(e){status.textContent=e.message;src=null;pieces=[];choices=[];thumbs.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden')}finally{busy=false;picker.value='';if(src)setStatus()}};
+  picker.onchange=async()=>{const f=picker.files[0];if(!f)return;busy=true;go.disabled=true;status.textContent='Preparing image…';try{src=await decode(f);loadedName=f.name;cropBtn.disabled=false;fileLabel.textContent=f.name+' · '+src.width+' × '+src.height+' px';name.value=suggestions?.name||f.name.replace(/\.[^.]+$/,'').slice(0,100)||'New stencil';choices=[];build()}catch(e){status.textContent=e.message;src=null;cropBtn.disabled=true;pieces=[];choices=[];thumbs.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden')}finally{busy=false;picker.value='';if(src)setStatus()}};
   count.onchange=build;remove.onchange=build;auto.onchange=build;tol.onchange=build;mode.onchange=setStatus;
   async function save(){
    if(busy)return;const chosen=choices.filter(c=>c.check.checked&&!c.p.empty);if(!chosen.length)return;const title=name.value.trim();
@@ -276,7 +277,7 @@
    }catch(e){status.textContent=e.message;busy=false;go.disabled=false}
   }
   const body=sheet('Import artwork or sheet',close,hint('Use a transparent PNG for the best results. You can also use a downloaded SVG or image. For a contact sheet, each piece must be inside its own equal-sized cell.'),
-    picker,btn('Choose image',()=>picker.click(),'primary wide'),fileLabel,el('div',{class:'studio-form'},field('Sheet layout',count),field('Artwork set name',name)),overview,
+    picker,btn('Choose image',()=>picker.click(),'primary wide'),fileLabel,cropBtn,el('div',{class:'studio-form'},field('Sheet layout',count),field('Artwork set name',name)),overview,
     el('div',{class:'import-options'},el('label',null,auto,' Auto-align clear gaps in sheet'),el('label',null,remove,' Remove plain background if opaque'),field('Removal strength',tol)),hint('Background removal works best with plain white or solid backgrounds. Review the previews; printed pieces use a simplified cut boundary.'),
     filterBox,thumbs,designer?field('Add or replace layers',mode):null,status,go,hint('These cutouts and their images are saved on this device. Use your existing editable stencil export or backup to share them. They are decorative cutouts, not a verified folding mechanism.'));
   openModal(body);setStatus()

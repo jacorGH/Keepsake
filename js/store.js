@@ -228,13 +228,14 @@
       return this.saveCanvas(scaleToCanvas(img, 3000, true), false);
     },
     // Store a canvas as a new library photo (PNG when it has transparency, JPEG otherwise).
-    async saveCanvas(c, alpha) {
+    async saveCanvas(c, alpha, name) {
       const type = alpha ? 'image/png' : 'image/jpeg';
       const full = await toBlob(c, type, 0.9);
       const t = scaleToCanvas(c, 320, !alpha);
       const thumb = await toBlob(t, type, 0.8);
       const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const m = { id, w: c.width, h: c.height, added: Date.now(), alpha: !!alpha, thumb: await thumb.arrayBuffer() };
+      if(name)m.name=String(name).slice(0,120);
       await KS.db.put('photos', { id, data: await full.arrayBuffer(), type });
       await KS.db.put('meta', m);
       this.meta.set(id, m);

@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 7.1 · Always distribute this project as `keepsake.zip`.
+Release 7.2 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -96,3 +96,8 @@ manifest.webmanifest  icons/   PWA install
 - My stencils can search the saved stencil name and layer names and filter by layer count.
 - In Import artwork or sheet, choose original, vivid, warm, cool, grayscale, sepia, high-contrast black and white, black or custom-color silhouette, or cutting outline. Effects preview before save and preserve the alpha channel. Silhouette and contour filters require transparency; remove a plain background first if needed. Filters are baked into the locally saved imported pixels (the downloaded original is not changed).
 - [Public Domain Vectors license](https://publicdomainvectors.org/en/public-domain) and [Openverse](https://openverse.org/) are additional free-art starting points. Review individual licenses.
+
+## Release 7.2 — Folding pop-ups, direct placement & crop
+- Traditional paper pop-ups now use hinge-driven book-space geometry: each cutout and its support fold into the angular gap between the two card pages. Closing the card animates the same mechanism in reverse. The 3D viewer and designer use the same folding geometry; printed paper mechanisms still require dry fitting. This is a visual approximation of folded paper, not a rigid-body simulation or a physical collision check for multiple pieces.
+- In **Pop-up → Designer** (or **Edit pop-up pieces** from the local preview), choose **Move pieces**, tap any visible piece, and drag it on the fully open card. Choose **Rotate view** to orbit/pinch, or adjust the opening-angle slider to inspect the fold. Position sliders and keyboard arrows also move the selected piece, Undo move reverses the most recent direct move, and the wider placement range reaches across both pages. Use this pop-up saves the changes. Stencil and interactive link validation accepts the wider range; update the hosted app before opening newly shared links.
+- Tap a regular photo on a card and choose **Crop photo**, or select a photo layer in the pop-up designer and choose **Crop photo**. Drag the crop corners or the crop area, use aspect-ratio presets and fine adjustments, rotate the image if needed, and press Use crop. This saves a new photo in your library and updates only the selected spot/layer, preserving the original and transparency. Imported contact sheets can also be cropped before splitting.

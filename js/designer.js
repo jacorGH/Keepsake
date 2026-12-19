@@ -29,8 +29,8 @@
  function edit({S,openModal,closeModal,pushHistory,changed,toast,standalone=false,stencilName='',onApply=null}){
   let base=P.isClassic(S.project.settings.effect)?S.project.settings.effect:'custom',draft=P.layersFor(base,S.project.settings),selected=0;
   const imgs=new Map(),tex=new Map(),preview=canvas(860,640),ctx=preview.getContext('2d');
-  let paper=P.sample(base),open=true;const cam=P.camera();
-  const body=el('div',{class:'sheet designer-sheet'}),list=el('div',{class:'layer-list'}),controls=el('div',{class:'layer-controls'}),count=el('span',{class:'hint'});
+  let paper=P.sample(base),fraction=1,mode='move',scene=null,dragging=null,lastMove=null;const cam=P.camera();
+  const body=el('div',{class:'sheet designer-sheet placement-sheet'}),list=el('div',{class:'layer-list'}),controls=el('div',{class:'layer-controls'}),count=el('span',{class:'hint'});
   const basePick=el('select',{'aria-label':'Starter design'},Object.entries(P.designs).map(([k,d])=>el('option',{value:k},d.name)));basePick.value=base;
   const piecePick=el('select',{'aria-label':'Paper artwork'},Object.values(P.art).map(a=>el('option',{value:a.id},a.title)));
   const photoPick=el('select',{'aria-label':'Existing photo'},el('option',{value:''},'Photo library'),KS.photos.list().map((m,i)=>el('option',{value:m.id},(m.name||'Photo '+(i+1)))));
@@ -45,13 +45,61 @@
       if(!tex.has(key)||l.piece==='photo'&&imgs.has(l.photoId)&&tex.get(key).width===0)tex.set(key,P.texture(l,imgs));
       return {...l,tex:tex.get(key)}
    });
-   P.frame(ctx,paper,base,open?6:0,cam)
+   scene=P.frame(ctx,paper,base,6,cam,{openFraction:fraction,selected:mode==='move'?selected:null,fixedCamera:true});
   }
-  const previewWrap=el('div',{class:'designer-preview'},preview);
-  const orbitChange=P.orbit(preview,cam,renderPreview,{active:()=>open});
+  const previewWrap=el('div',{class:'designer-preview'},preview),guide=el('p',{class:'orbit-hint placement-hint','aria-live':'polite'}),selectedName=el('strong',{class:'selected-layer-name'});
+  const layerTitle=l=>P.art[l.piece]?.title||(l.piece==='drawn'?l.label||'Drawn shape':KS.photos.meta.get(l.photoId)?.name||'Personal photo');
+  const orbitChange=P.orbit(preview,cam,renderPreview,{active:()=>mode==='rotate'});
   const orbitBar=el('div',{class:'orbit-controls designer-orbit'},btn('−',()=>orbitChange('-'),'small'),btn('+',()=>orbitChange('+'),'small'),btn('Reset view',()=>orbitChange('Home'),'small'));
   orbitBar.children[0].setAttribute('aria-label','Zoom out');orbitBar.children[1].setAttribute('aria-label','Zoom in');
-  const previewBtn=btn('Show closed card',()=>{open=!open;previewBtn.textContent=open?'Show closed card':'Show open card';renderPreview()},'small');
+  const moveBtn=btn('Move pieces',()=>setMode('move'),'small'),rotateBtn=btn('Rotate view',()=>setMode('rotate'),'small');
+  const modes=el('div',{class:'placement-modes',role:'group','aria-label':'Preview mode'},moveBtn,rotateBtn);
+  const angleInput=el('input',{type:'range',min:0,max:100,step:1,value:100,'aria-label':'Designer opening angle'}),angleLabel=el('span',{class:'val'},'180°');
+  const angleControl=el('label',{class:'layer-range'},el('span',{},'Open angle',angleLabel),angleInput);
+  const previewBtn=btn('Show closed card',()=>setFraction(fraction>0?0:1),'small');
+  const undoMove=btn('Undo move',()=>{if(!lastMove)return;Object.assign(lastMove.layer,lastMove.from);lastMove=null;refresh()},'small');
+  function syncMode(){
+    moveBtn.classList.toggle('on',mode==='move');rotateBtn.classList.toggle('on',mode==='rotate');
+    moveBtn.setAttribute('aria-pressed',String(mode==='move'));rotateBtn.setAttribute('aria-pressed',String(mode==='rotate'));
+    preview.classList.toggle('piece-move',mode==='move');
+    preview.setAttribute('aria-label',mode==='move'?'Move pop-up pieces. Tap a piece and drag, or use arrow keys to move the selected piece.':'Rotate the 3D card. Drag to rotate, pinch to zoom.');
+    guide.textContent=mode==='move'?'Tap a piece to select it. Drag to reposition.':'Drag to rotate · Pinch to zoom';
+    selectedName.textContent=draft[selected]?'Selected: '+layerTitle(draft[selected]):'No piece selected';
+    undoMove.disabled=!lastMove;
+  }
+  function setMode(m){mode=m;if(m==='move')cam.pitch=Math.max(.30,cam.pitch);if(m==='move'&&fraction!==1){fraction=1;angleInput.value=100;angleLabel.textContent='180°';previewBtn.textContent='Show closed card'}syncMode();renderPreview()}
+  function setFraction(v){fraction=v;angleInput.value=Math.round(v*100);angleLabel.textContent=Math.round(v*180)+'°';previewBtn.textContent=v>0?'Show closed card':'Show open card';if(v!==1)mode='rotate';syncMode();renderPreview()}
+  angleInput.oninput=()=>setFraction(+angleInput.value/100);
+  function updatePositionUI(){
+    for(const k of ['x','y']){const slider=controls.querySelector('[data-position="'+k+'"]');if(slider){slider.value=draft[selected][k];slider.parentElement.querySelector('.val').textContent=Math.round(draft[selected][k]*100)+'%'}}
+  }
+  preview.addEventListener('pointerdown',e=>{
+    if(mode!=='move'||fraction!==1||!scene||dragging||e.button!==0&&e.pointerType==='mouse')return;
+    const [px,py]=P.canvasPoint(preview,e),hit=scene.pick(px,py);if(!hit)return;
+    selected=hit.index;const l=draft[selected],z=hit.point[2],p0=scene.onPlane(px,py,z);
+    if(!l||!p0)return;
+    dragging={id:e.pointerId,layer:l,from:{x:l.x,y:l.y},z,p0,scene,moved:false};
+    preview.setPointerCapture(e.pointerId);preview.classList.add('moving-piece');refresh();e.preventDefault()
+  });
+  preview.addEventListener('pointermove',e=>{
+    const d=dragging;if(!d||e.pointerId!==d.id)return;
+    const pos=d.scene.onPlane(...P.canvasPoint(preview,e),d.z);if(!pos)return;
+    const x=clamp(d.from.x+pos[0]-d.p0[0],...P.placement.x),y=clamp(d.from.y-(pos[1]-d.p0[1])/(d.scene.ratio*.75),...P.placement.y);
+    d.moved=d.moved||Math.hypot(x-d.from.x,y-d.from.y)>.005;
+    d.layer.x=+x.toFixed(4);d.layer.y=+y.toFixed(4);updatePositionUI();renderPreview();e.preventDefault()
+  });
+  const stopDrag=e=>{
+    if(!dragging||dragging.id!==e.pointerId)return;
+    if(dragging.moved)lastMove={layer:dragging.layer,from:dragging.from};dragging=null;preview.classList.remove('moving-piece');syncMode()
+  };
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])preview.addEventListener(event,stopDrag);
+  preview.addEventListener('keydown',e=>{
+    if(mode!=='move'||!draft[selected]||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+    const l=draft[selected],k=e.shiftKey?.06:.02;lastMove={layer:l,from:{x:l.x,y:l.y}};
+    l.x=+clamp(l.x+(['ArrowLeft','ArrowRight'].includes(e.key)?(e.key==='ArrowLeft'?-k:k):0),...P.placement.x).toFixed(4);
+    l.y=+clamp(l.y+(['ArrowUp','ArrowDown'].includes(e.key)?(e.key==='ArrowUp'?-k:k):0),...P.placement.y).toFixed(4);
+    updatePositionUI();syncMode();renderPreview();e.preventDefault()
+  });
   const add=(l)=>{if(draft.length>=6){toast('Use up to 6 layers in one card.');return}draft.push(l);selected=draft.length-1;refresh()};
   const returnToDesigner=()=>{openModal(body);refresh()};
   function importArtwork(layout=1,back=returnToDesigner,suggestions=null){
@@ -81,6 +129,7 @@
   };
   function row(name,key,min,max,step,unit=''){
     const l=draft[selected],value=el('span',{class:'val'},Math.round(l[key]*100)+unit),input=el('input',{type:'range',min,max,step,value:l[key],'aria-label':name});
+    if(['x','y'].includes(key))input.dataset.position=key;
     input.oninput=()=>{l[key]=Number(input.value);value.textContent=Math.round(l[key]*100)+unit;renderPreview()};
     return el('label',{class:'layer-range'},el('span',{},name,value),input)
   }
@@ -95,16 +144,19 @@
       const move=dir=>{const j=selected+dir;if(j<0||j>=draft.length)return;[draft[j],draft[selected]]=[draft[selected],draft[j]];selected=j;refresh()};
       if(draft[selected].piece==='photo'){
         const l=draft[selected],shape=el('select',{'aria-label':'Photo cut shape',onchange:e=>{l.shape=e.target.value;refresh()}},el('option',{value:'rectangle'},'Rectangle'),el('option',{value:'oval'},'Oval'),el('option',{value:'subject'},'Subject outline (transparent PNG)'));
-        shape.value=l.shape||'rectangle';controls.append(el('label',{class:'layer-range'},'Photo cut shape',shape))
+        shape.value=l.shape||'rectangle';controls.append(el('label',{class:'layer-range'},'Photo cut shape',shape),btn('Crop photo',()=>KS.crop.edit({id:l.photoId,openModal,close:returnToDesigner,toast,onApply:async cv=>{
+          const meta=KS.photos.meta.get(l.photoId),m=await KS.photos.saveCanvas(cv,!!meta?.alpha,(meta?.name||'Pop-up photo')+' (cropped)');
+          l.photoId=m.id;photoPick.append(el('option',{value:m.id},m.name));await load(m.id);tex.clear();returnToDesigner();toast('Cropped photo saved. Original kept.')
+        }}),'small'))
       }
       if(draft[selected].piece==='drawn'){
         const l=draft[selected],color=el('input',{type:'color',value:l.color,'aria-label':'Drawn shape color',oninput:e=>{l.color=e.target.value;renderPreview()}});
         controls.append(el('label',{class:'stencil-inline'},'Shape color',color))
       }
-      controls.append(row('Width','size',.20,1.45,.01,'%'),row('Left / right','x',-.35,.55,.01,'%'),row('Back / front','y',-.20,.88,.01,'%'),row('Mount depth','depth',.08,.34,.01,'%'),
+      controls.append(row('Width','size',.20,1.45,.01,'%'),row('Left / right','x',...P.placement.x,.01,'%'),row('Back / front','y',...P.placement.y,.01,'%'),row('Mount depth','depth',.08,.34,.01,'%'),
        el('div',{class:'btn-row'},btn('Move behind',()=>move(-1),'small'),btn('Move forward',()=>move(1),'small'),btn('Remove',()=>{draft.splice(selected,1);selected=Math.max(0,selected-1);refresh()},'small danger')))
     }else controls.append(hint('Add a piece or choose a base design.'));
-    renderPreview()
+    if(lastMove&&!draft.includes(lastMove.layer))lastMove=null;syncMode();renderPreview()
   }
   const stencilPick=el('select',{'aria-label':'Saved stencil'},el('option',{value:''},'Choose a saved stencil'));
   const saved=new Map();
@@ -166,12 +218,12 @@
     pushHistory();Object.assign(S.project.settings,{effect:base,popupLayers:JSON.parse(JSON.stringify(draft))});
     closeModal();changed(true);toast('Pop-up updated')
   },'primary wide');
-  body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),previewWrap,el('p',{class:'orbit-hint'},'Drag to turn the preview · Pinch to zoom'),orbitBar,el('div',{class:'btn-row'},previewBtn,count),
+  body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),modes,previewWrap,guide,orbitBar,angleControl,el('div',{class:'btn-row'},previewBtn,undoMove,count),selectedName,el('h4',{},'Layers · back to front'),list,controls,standalone?null:apply,
    el('div',{class:'designer-group'},el('label',{},'Start from a base design'),el('div',{class:'designer-add'},basePick,btn('Load base',()=>{base=basePick.value;draft=P.layersFor(base);selected=0;paper=P.sample(base);refresh()},'small'))),
    el('div',{class:'designer-group'},el('label',{},'My stencil library'),el('div',{class:'designer-add'},stencilPick,btn('Load',()=>loadStencil(false),'small'),btn('Add layers',()=>loadStencil(true),'small'))),
    el('div',{class:'designer-group'},el('label',{},'Add a layer'),el('div',{class:'designer-add'},piecePick,choose),el('div',{class:'designer-add'},photoPick,btn('Add photo',async()=>{if(photoPick.value)await addPhoto(photoPick.value)},'small'),btn('Upload',()=>file.click(),'small')),file,el('div',{class:'btn-row'},drawToggle,btn('Import artwork / sheet',()=>importArtwork(),'small')),el('div',{class:'btn-row'},btn('AI Prompt Studio',()=>promptStudio(),'small'),btn('Free stencil sources',freeSources,'small')),drawBox),
-   el('h4',{},'Layers · back to front'),list,controls,standalone?null:apply,saveWrap,saveLibrary,
-   hint('The layout is a digital preview. For paper, fit each piece inside the closed card and attach it to a separate folding mount. Choose rectangle, oval or a simple subject outline for a transparent PNG.'));
+   saveWrap,saveLibrary,
+   hint('The preview folds with the cover. For printed cards, check that each piece fits inside the closed card and dry-fit its mount before gluing.'));
   openModal(body);Promise.all(draft.filter(l=>l.photoId).map(l=>load(l.photoId))).then(()=>{tex.clear();refresh()}).catch(e=>toast(e.message));refresh()
  }
  // Printer units: 100 art units correspond to one inch. PDF canvas is 200 dpi.

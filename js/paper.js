@@ -205,8 +205,8 @@
   if(light){c.globalCompositeOperation='source-atop';c.fillStyle='rgba(23,48,52,'+light+')';c.fillRect(0,0,text.width,text.height)}
   c.restore()
  }
- function frame(c,p,id,t,cam){
-  if(P.frame3D)return P.frame3D(c,p,id,t,cam);
+ function frame(c,p,id,t,cam,opts){
+  if(P.frame3D)return P.frame3D(c,p,id,t,cam,false,opts);
   const W=c.canvas.width,H=c.canvas.height,h=p.front.height/p.front.width;
   const q=clamp(t/1.4),e=q*q*(3-2*q),angle=e*2.53,co=Math.cos(angle),si=Math.sin(angle);
   const k=e,sc=Math.min(W*(.53-.09*k),H*(.76-.04*k)/h);
