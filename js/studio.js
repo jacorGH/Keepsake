@@ -129,13 +129,13 @@
     hint('Filters narrow the source directory; artwork search results open on the external site. Confirm each asset’s reuse terms before sharing.'));
   show(current);openModal(body)
  }
- function decode(file){
+ function decode(file,maxLong=2400){
   return new Promise((resolve,reject)=>{
    if(file.size>30*1024*1024){reject(Error('Choose an image smaller than 30 MB.'));return}
    const url=URL.createObjectURL(file),im=new Image();
    im.onload=()=>{try{
     const w=im.naturalWidth,h=im.naturalHeight;if(!w||!h)throw Error('This image has no usable dimensions.');
-    const k=Math.min(1,2400/Math.max(w,h)),c=canvas(Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k)));c.getContext('2d').drawImage(im,0,0,c.width,c.height);resolve(c)
+    const k=Math.min(1,maxLong/Math.max(w,h)),c=canvas(Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k)));c.getContext('2d').drawImage(im,0,0,c.width,c.height);resolve(c)
    }catch(e){reject(e)}finally{URL.revokeObjectURL(url)}};
    im.onerror=()=>{URL.revokeObjectURL(url);reject(Error('Could not open that image. Try a PNG, JPEG, WebP or SVG.'))};im.src=url
   });
@@ -225,10 +225,31 @@
   return {layers:newLayers(records),meta:records.map(r=>r.meta)}
  }
  function importer({openModal,close,toast,layout=1,onImport,designer=false,capacity=6,suggestions=null}){
-  const picker=el('input',{type:'file',accept:'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/*',hidden:true,'aria-label':'Choose artwork image'}),fileLabel=el('p',{class:'hint'},'No image selected'),count=select(counts,String(grid[layout]?layout:1),'Sheet grid'),remove=el('input',{type:'checkbox',checked:true}),auto=el('input',{type:'checkbox',checked:true}),tol=el('input',{type:'range',min:12,max:86,value:38,'aria-label':'Background removal strength'}),name=el('input',{type:'text',maxlength:100,placeholder:'Stencil or artwork set name','aria-label':'Artwork set name',value:'My new stencil'}),status=el('p',{class:'hint','aria-live':'polite'}),thumbs=el('div',{class:'sheet-cutouts'}),overview=el('div',{class:'import-overview hidden'}),mode=select([['add','Add to current layers'],['replace','Replace current layers']],'add','Import placement'),go=btn(designer?'Import selected layers':'Create editable stencil',save,'primary wide');
+  const picker=el('input',{type:'file',multiple:true,accept:'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/*',hidden:true,'aria-label':'Choose artwork image'}),fileLabel=el('p',{class:'hint','aria-live':'polite'},'No images selected'),notice=el('p',{class:'hint import-notice hidden',role:'status'}),count=select(counts,String(grid[layout]?layout:1),'Sheet grid'),remove=el('input',{type:'checkbox',checked:true}),auto=el('input',{type:'checkbox',checked:true}),tol=el('input',{type:'range',min:12,max:86,value:38,'aria-label':'Background removal strength'}),name=el('input',{type:'text',maxlength:100,placeholder:'Stencil or artwork set name','aria-label':'Artwork set name',value:'My new stencil'}),status=el('p',{class:'hint','aria-live':'polite'}),thumbs=el('div',{class:'sheet-cutouts'}),overview=el('div',{class:'import-overview hidden'}),mode=select([['add','Add to current layers'],['replace','Replace current layers']],'add','Import placement'),go=btn(designer?'Import selected layers':'Create editable stencil',save,'primary wide');
   const effect=select(artFilters,'original','Artwork filter'),strength=el('input',{type:'range',min:0,max:100,value:100,'aria-label':'Filter strength'}),ink=el('input',{type:'color',value:'#006676','aria-label':'Silhouette color'}),filterNote=el('p',{class:'hint','aria-live':'polite'}),strengthField=field('Filter strength',strength),inkField=field('Silhouette color',ink),filterBox=el('div',{class:'art-filter-box hidden'},el('h4',null,'Artwork filters'),el('div',{class:'source-filter-grid'},field('Effect',effect),inkField),strengthField,filterNote,btn('Reset artwork filter',()=>{effect.value='original';strength.value=100;renderFilters()},'small'));
-  let src=null,pieces=[],choices=[],busy=false,loadedName='',currentCount=Number(count.value);
-  const cropBtn=btn('Crop source image',()=>{if(!src||busy)return;KS.crop.edit({source:src,openModal,close:()=>openModal(body),toast,title:'Crop source image',onApply:async cropped=>{src=cropped;fileLabel.textContent=loadedName+' · '+src.width+' × '+src.height+' px (cropped)';openModal(body);build()}})},'small');cropBtn.disabled=true;
+  let sources=[],pieces=[],choices=[],busy=false,nextId=0,buildError='';
+  const fileBase=f=>f.replace(/\.[^.]+$/,'').trim();
+  const chooseBtn=btn('Choose images',()=>{if(!busy)picker.click()},'primary wide'),clearBtn=btn('Clear images',()=>{if(busy)return;sources=[];setNotice('');build()},'small'),layoutField=field('Sheet layout',count),autoLabel=el('label',null,auto,' Auto-align clear gaps in sheet');
+  function cropSource(source,title){
+   if(!source||busy)return;
+   KS.crop.edit({source:source.canvas,openModal,close:()=>openModal(body),toast,title,onApply:async cropped=>{source.canvas=cropped;source.cropped=true;openModal(body);build()}})
+  }
+  const cropBtn=btn('Crop source image',()=>cropSource(sources[0],'Crop source image'),'small');
+  function setNotice(msg){notice.textContent=msg;notice.classList.toggle('hidden',!msg)}
+  function sourceInfo(s){return s.name+' · '+s.canvas.width+' × '+s.canvas.height+' px'+(s.cropped?' (cropped)':'')}
+  function removeSource(id){if(busy)return;sources=sources.filter(s=>s.id!==id);setNotice('');build()}
+  function updateSources(){
+   const multi=sources.length>1;
+   fileLabel.textContent=multi?sources.length+' images selected · one cutout per image':sources.length?sourceInfo(sources[0]):'No images selected';
+   chooseBtn.textContent=sources.length?'Add images':'Choose images';
+   chooseBtn.disabled=busy||sources.length>=6;picker.disabled=chooseBtn.disabled;
+   clearBtn.disabled=busy;clearBtn.classList.toggle('hidden',!sources.length);
+   cropBtn.classList.toggle('hidden',multi||!sources.length);cropBtn.disabled=busy||!sources.length;
+   layoutField.classList.toggle('hidden',multi);autoLabel.classList.toggle('hidden',multi);
+   count.disabled=busy||multi;auto.disabled=busy||multi;
+   for(const c of [name,remove,tol,mode,effect,strength,ink])c.disabled=busy;
+   for(const c of thumbs.querySelectorAll('button,input'))c.disabled=busy||c.dataset.empty==='true';
+  }
   function renderFilters(){
    const kind=effect.value,shape=['silhouette','solid','outline'].includes(kind);
    inkField.classList.toggle('hidden',kind!=='solid');
@@ -246,40 +267,71 @@
    const selected=choices.filter(c=>c.check.checked&&!c.p.empty).length;
    let msg=selected+' of '+pieces.length+' cutouts selected.';
    if(designer&&mode.value==='add'&&selected>capacity)msg+=' Only '+capacity+' more fit. Deselect pieces or choose Replace.';
-   status.textContent=src?msg:'Choose a generated image or downloaded artwork to begin.';
-   go.disabled=busy||!selected||(designer&&mode.value==='add'&&selected>capacity)
+   status.textContent=buildError|| (sources.length?msg:'Choose one or more artwork images to begin.');
+   go.disabled=busy||!!buildError||!selected||(designer&&mode.value==='add'&&selected>capacity);
+   updateSources()
   }
   function build(){
-   if(!src)return;
-   const n=Number(count.value),same=n===currentCount,prior=same?choices.map(c=>({checked:c.check.checked,name:c.name.value})):[];currentCount=n;
+   const multi=sources.length>1,n=multi?1:Number(count.value);
+   const prior=new Map(choices.map(c=>[c.p.key,{checked:c.check.checked,name:c.name.value}]));
+   buildError='';pieces=[];choices=[];thumbs.replaceChildren();overview.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden');
+   if(!sources.length){setStatus();return}
    try{
-    const lines=gridLines(src,n,auto.checked);pieces=splitSheet(src,n,remove.checked,Number(tol.value),lines);
-    thumbs.replaceChildren();choices=[];
-    const [cols,rows]=grid[n],cw=Math.min(480,src.width),ch=Math.round(src.height*cw/src.width),cv=canvas(cw,ch),ct=cv.getContext('2d');ct.drawImage(src,0,0,cw,ch);ct.strokeStyle='#216f7b';ct.lineWidth=2;ct.setLineDash([5,4]);
-    for(let i=1;i<cols;i++){ct.beginPath();ct.moveTo(cw*lines.xs[i]/src.width,0);ct.lineTo(cw*lines.xs[i]/src.width,ch);ct.stroke()}for(let i=1;i<rows;i++){ct.beginPath();ct.moveTo(0,ch*lines.ys[i]/src.height);ct.lineTo(cw,ch*lines.ys[i]/src.height);ct.stroke()}
-    overview.replaceChildren(cv);overview.classList.remove('hidden');
+    for(const source of sources){
+     const src=source.canvas,lines=gridLines(src,n,auto.checked);
+     for(const p of splitSheet(src,n,remove.checked,Number(tol.value),lines)){
+      pieces.push({...p,source,key:source.id+':'+n+':'+p.index,index:pieces.length});
+     }
+     if(!multi){
+      const [cols,rows]=grid[n],cw=Math.min(480,src.width),ch=Math.max(1,Math.round(src.height*cw/src.width)),cv=canvas(cw,ch),ct=cv.getContext('2d');ct.drawImage(src,0,0,cw,ch);ct.strokeStyle='#216f7b';ct.lineWidth=2;ct.setLineDash([5,4]);
+      for(let i=1;i<cols;i++){ct.beginPath();ct.moveTo(cw*lines.xs[i]/src.width,0);ct.lineTo(cw*lines.xs[i]/src.width,ch);ct.stroke()}for(let i=1;i<rows;i++){ct.beginPath();ct.moveTo(0,ch*lines.ys[i]/src.height);ct.lineTo(cw,ch*lines.ys[i]/src.height);ct.stroke()}
+      overview.append(cv);overview.classList.remove('hidden');
+     }
+    }
     for(const p of pieces){
-     const check=el('input',{type:'checkbox','aria-label':'Include cutout '+(p.index+1),checked:!p.empty&&(prior[p.index]?.checked??true),disabled:p.empty}),nm=el('input',{type:'text',maxlength:90,'aria-label':'Cutout '+(p.index+1)+' name',value:prior[p.index]?.name||suggestions?.layers?.[p.index]?.slice(0,90)||('Cutout '+(p.index+1))}),fig=canvas(260,190),ct=fig.getContext('2d'),k=Math.min(244/p.canvas.width,174/p.canvas.height);
-     ct.drawImage(p.canvas,(260-p.canvas.width*k)/2,(190-p.canvas.height*k)/2,p.canvas.width*k,p.canvas.height*k);
-     check.onchange=setStatus;choices.push({p,check,name:nm,fig,filtered:p});thumbs.append(el('div',{class:'cutout-tile'},fig,el('label',{class:'cutout-check'},check,p.empty?'Empty cell':'Include '+(p.index+1)),nm))
-    }filterBox.classList.remove('hidden');renderFilters();setStatus()
-   }catch(e){status.textContent=e.message;go.disabled=true}
+     const i=p.index+1,old=prior.get(p.key),suggested=multi?(fileBase(p.source.name)||('Cutout '+i)):(suggestions?.layers?.[p.index]||('Cutout '+i));
+     const check=el('input',{type:'checkbox','aria-label':'Include cutout '+i,checked:!p.empty&&(old?.checked??true),disabled:p.empty,'data-empty':String(p.empty)}),nm=el('input',{type:'text',maxlength:90,'aria-label':'Cutout '+i+' name',value:old?old.name:suggested.slice(0,90)}),fig=canvas(260,190);
+     const crop=btn('Crop',()=>cropSource(p.source,'Crop image '+i),'small'),discard=btn('Remove',()=>removeSource(p.source.id),'small');crop.setAttribute('aria-label','Crop image '+i);discard.setAttribute('aria-label','Remove image '+i);
+     check.onchange=setStatus;choices.push({p,check,name:nm,fig,filtered:p});
+     thumbs.append(el('div',{class:'cutout-tile'},fig,multi?el('p',{class:'source-file-name',title:sourceInfo(p.source)},sourceInfo(p.source)):null,el('label',{class:'cutout-check'},check,p.empty?'Empty '+(multi?'image':'cell'):'Include '+i),nm,multi?el('div',{class:'cutout-actions'},crop,discard):null));
+    }
+    filterBox.classList.remove('hidden');renderFilters()
+   }catch(e){buildError=e.message;pieces=[];choices=[];thumbs.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden')}
+   setStatus()
   }
-  picker.onchange=async()=>{const f=picker.files[0];if(!f)return;busy=true;go.disabled=true;status.textContent='Preparing image…';try{src=await decode(f);loadedName=f.name;cropBtn.disabled=false;fileLabel.textContent=f.name+' · '+src.width+' × '+src.height+' px';name.value=suggestions?.name||f.name.replace(/\.[^.]+$/,'').slice(0,100)||'New stencil';choices=[];build()}catch(e){status.textContent=e.message;src=null;cropBtn.disabled=true;pieces=[];choices=[];thumbs.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden')}finally{busy=false;picker.value='';if(src)setStatus()}};
+  picker.onchange=async()=>{
+   const files=Array.from(picker.files||[]);if(!files.length||busy)return;
+   const room=6-sources.length,batch=files.slice(0,room),wasEmpty=!sources.length,oldCount=Number(count.value),warnings=[];
+   if(files.length>room)warnings.push((files.length-room)+' extra image'+(files.length-room===1?' was':'s were')+' not added (6 images maximum).');
+   busy=true;setNotice('');setStatus();
+   try{
+    for(let i=0;i<batch.length;i++){
+     status.textContent='Preparing image '+(i+1)+' of '+batch.length+'…';
+     try{const c=await decode(batch[i],sources.length||batch.length>1?1600:2400);sources.push({id:++nextId,name:batch[i].name,canvas:c,cropped:false})}
+     catch(e){warnings.push(batch[i].name+': '+e.message)}
+    }
+    if(sources.length>1){
+     count.value='1';
+     if(oldCount>1)warnings.push('Multiple images use one cutout per file. To split a contact sheet, import it on its own.');
+    }
+    if(wasEmpty&&sources.length&&name.value==='My new stencil')name.value=(suggestions?.name||(sources.length>1?'My artwork collection':fileBase(sources[0].name))||'New stencil').slice(0,100);
+    setNotice(warnings.join(' '));
+   }finally{busy=false;picker.value='';build()}
+  };
   count.onchange=build;remove.onchange=build;auto.onchange=build;tol.onchange=build;mode.onchange=setStatus;
   async function save(){
-   if(busy)return;const chosen=choices.filter(c=>c.check.checked&&!c.p.empty);if(!chosen.length)return;const title=name.value.trim();
+   if(busy||buildError)return;const chosen=choices.filter(c=>c.check.checked&&!c.p.empty);if(!chosen.length)return;const title=name.value.trim();
    if(!title){name.focus();toast('Enter a name for the artwork.');return}if(designer&&mode.value==='add'&&chosen.length>capacity){setStatus();return}
-   busy=true;go.disabled=true;status.textContent='Saving cutouts locally…';
+   const action=designer?mode.value:'replace';busy=true;setStatus();status.textContent='Saving cutouts locally…';
    try{
     const r=await persistPieces(chosen.map(x=>x.filtered||x.p),chosen.map((x,i)=>title+' – '+(x.name.value.trim()||('Cutout '+(i+1)))));
-    await onImport({name:title,layers:r.layers,meta:r.meta,action:designer?mode.value:'replace'});toast('Imported '+r.layers.length+' editable cutout'+(r.layers.length===1?'':'s'))
-   }catch(e){status.textContent=e.message;busy=false;go.disabled=false}
+    await onImport({name:title,layers:r.layers,meta:r.meta,action});toast('Imported '+r.layers.length+' editable cutout'+(r.layers.length===1?'':'s'))
+   }catch(e){busy=false;setStatus();setNotice(e.message)}
   }
-  const body=sheet('Import artwork or sheet',close,hint('Use a transparent PNG for the best results. You can also use a downloaded SVG or image. For a contact sheet, each piece must be inside its own equal-sized cell.'),
-    picker,btn('Choose image',()=>picker.click(),'primary wide'),fileLabel,cropBtn,el('div',{class:'studio-form'},field('Sheet layout',count),field('Artwork set name',name)),overview,
-    el('div',{class:'import-options'},el('label',null,auto,' Auto-align clear gaps in sheet'),el('label',null,remove,' Remove plain background if opaque'),field('Removal strength',tol)),hint('Background removal works best with plain white or solid backgrounds. Review the previews; printed pieces use a simplified cut boundary.'),
-    filterBox,thumbs,designer?field('Add or replace layers',mode):null,status,go,hint('These cutouts and their images are saved on this device. Use your existing editable stencil export or backup to share them. They are decorative cutouts, not a verified folding mechanism.'));
+  const body=sheet('Import artwork or sheet',close,hint('Choose up to 6 images at once or add them in batches. Each image becomes its own movable pop-up layer. To split one contact sheet instead, choose a single image and set the sheet layout. Transparent PNGs work best.'),
+    picker,chooseBtn,fileLabel,notice,el('div',{class:'import-source-actions'},cropBtn,clearBtn),el('div',{class:'studio-form'},layoutField,field('Artwork set name',name)),overview,
+    el('div',{class:'import-options'},autoLabel,el('label',null,remove,' Remove plain background if opaque'),field('Removal strength',tol)),hint('Background removal works best with plain white or solid backgrounds. Review the previews; printed pieces use a simplified cut boundary.'),
+    filterBox,thumbs,designer?field('Add or replace layers',mode):null,designer?hint(capacity+' of 6 layer slots available. Replace uses all 6 slots.'):hint('Up to 6 layers per stencil.'),status,go,hint('These cutouts and their images are saved on this device. Use your existing editable stencil export or backup to share them. They are decorative cutouts, not a verified folding mechanism.'));
   openModal(body);setStatus()
  }
  KS.studio={prompt,resources,importer,makePrompt,splitSheet,persistPieces,grid,gridLines,filterCutout,sourceURL,sources};

@@ -421,3 +421,32 @@ input[type=url], input[type=search] { width: 100%; border: 1.5px solid var(--lin
 .text-panel .field{margin-top:8px}
 @media(max-width:899px){.dock.text-active .dock-body{height:clamp(220px,43dvh,390px)}}
 @media(max-height:500px) and (max-width:899px){.dock.text-active .dock-body{height:min(48dvh,250px)}}
+
+/* Import separate images into a single pop-up or stencil. */
+.import-source-actions,.cutout-actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.import-source-actions:empty{display:none}
+.import-source-actions .btn,.cutout-actions .btn{min-height:38px}
+.cutout-actions .btn{flex:1;padding:7px 4px;font-size:13px}
+.source-file-name{margin:0;font-size:12px;line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+.import-notice{border:1px solid var(--line);padding:9px 10px;border-radius:9px;background:var(--card)}
+
+/* 7.5 — editable starter elements and independent printed decorations */
+.template-tools{margin:0 0 10px;gap:7px}
+.template-tools .btn{min-height:40px}
+.card-style-preview{display:block;max-width:100%;width:auto;height:auto;max-height:31dvh;object-fit:contain;margin:12px auto;border:1px solid var(--line);border-radius:5px;box-shadow:0 4px 12px #18353a18;background:#fff}
+.style-tabs{justify-content:center;gap:6px;margin:10px 0}
+.template-controls{display:flex;flex-direction:column;gap:5px;margin:12px 0}
+.template-option{display:flex;align-items:center;gap:9px;min-height:43px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;font-size:14px}
+.template-option input{accent-color:var(--accent);width:19px;height:19px;flex:none}
+.template-option:has(input:disabled){opacity:.6}
+.decor-controls{display:grid;gap:4px;margin:12px 0}
+.decor-colors{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.decor-colors input[type=color],.decor-controls input[type=color]{min-height:43px;padding:3px;cursor:pointer}
+.decor-controls .studio-field .val{float:right;font-variant-numeric:tabular-nums}
+.stage-tools{flex-wrap:wrap;gap:7px}
+.stage-tools .tool{padding-inline:13px}
+#decorateCard[hidden]{display:none}
+.text-panel .ed-sub .danger{font-size:12px}
+.stage-tools{width:max-content;max-width:calc(100% - 16px);justify-content:center}
+.layer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.layer-heading h4{margin:0}

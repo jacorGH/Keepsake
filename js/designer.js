@@ -29,7 +29,7 @@
  function edit({S,openModal,closeModal,pushHistory,changed,toast,standalone=false,stencilName='',onApply=null}){
   let base=P.isClassic(S.project.settings.effect)?S.project.settings.effect:'custom',draft=P.layersFor(base,S.project.settings),selected=0;
   const imgs=new Map(),tex=new Map(),preview=canvas(860,640),ctx=preview.getContext('2d');
-  let paper=P.sample(base),fraction=1,mode='move',scene=null,dragging=null,lastMove=null;const cam=P.camera();
+  let paper=standalone?P.sample(base):P.fromProject(S.project,base),fraction=1,mode='move',scene=null,dragging=null,lastMove=null;const cam=P.camera();
   const body=el('div',{class:'sheet designer-sheet placement-sheet'}),list=el('div',{class:'layer-list'}),controls=el('div',{class:'layer-controls'}),count=el('span',{class:'hint'});
   const basePick=el('select',{'aria-label':'Starter design'},Object.entries(P.designs).map(([k,d])=>el('option',{value:k},d.name)));basePick.value=base;
   const piecePick=el('select',{'aria-label':'Paper artwork'},Object.values(P.art).map(a=>el('option',{value:a.id},a.title)));
@@ -165,7 +165,7 @@
     const st=saved.get(stencilPick.value);if(!st){toast('Choose a saved stencil.');return}
     if(append&&draft.length+st.layers.length>6){toast('The combined design would exceed 6 layers.');return}
     try{await Promise.all(st.layers.filter(l=>l.photoId).map(l=>load(l.photoId)));const incoming=JSON.parse(JSON.stringify(st.layers));
-      if(!append){base=st.base;basePick.value=base;draft=incoming;selected=0;paper=P.sample(base)}
+      if(!append){base=st.base;basePick.value=base;draft=incoming;selected=0;paper=standalone?P.sample(base):P.fromProject(S.project,base)}
       else{selected=draft.length;draft.push(...incoming)}
       tex.clear();refresh()
     }catch(e){toast(e.message)}
@@ -214,12 +214,12 @@
     }catch(e){toast(e.message)}finally{saveLibrary.disabled=false}
   },standalone?'primary wide':'wide');
   const apply=btn('Use this pop-up',()=>{
-    if(!draft.length){toast('Add at least one layer.');return}
     pushHistory();Object.assign(S.project.settings,{effect:base,popupLayers:JSON.parse(JSON.stringify(draft))});
     closeModal();changed(true);toast('Pop-up updated')
   },'primary wide');
-  body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),modes,previewWrap,guide,orbitBar,angleControl,el('div',{class:'btn-row'},previewBtn,undoMove,count),selectedName,el('h4',{},'Layers · back to front'),list,controls,standalone?null:apply,
-   el('div',{class:'designer-group'},el('label',{},'Start from a base design'),el('div',{class:'designer-add'},basePick,btn('Load base',()=>{base=basePick.value;draft=P.layersFor(base);selected=0;paper=P.sample(base);refresh()},'small'))),
+  const clearLayers=btn('Clear all layers',()=>{if(!draft.length)return;draft=[];selected=0;lastMove=null;refresh()},'small danger');
+  body.append(head(standalone?'Stencil designer':'Pop-up designer',closeModal),modes,previewWrap,guide,orbitBar,angleControl,el('div',{class:'btn-row'},previewBtn,undoMove,count),selectedName,el('div',{class:'designer-group layer-heading'},el('h4',{},'Layers · back to front'),clearLayers),list,controls,standalone?null:apply,
+   el('div',{class:'designer-group'},el('label',{},'Start from a base design'),el('div',{class:'designer-add'},basePick,btn('Load base',()=>{base=basePick.value;draft=P.layersFor(base);selected=0;paper=standalone?P.sample(base):P.fromProject(S.project,base);refresh()},'small'))),
    el('div',{class:'designer-group'},el('label',{},'My stencil library'),el('div',{class:'designer-add'},stencilPick,btn('Load',()=>loadStencil(false),'small'),btn('Add layers',()=>loadStencil(true),'small'))),
    el('div',{class:'designer-group'},el('label',{},'Add a layer'),el('div',{class:'designer-add'},piecePick,choose),el('div',{class:'designer-add'},photoPick,btn('Add photo',async()=>{if(photoPick.value)await addPhoto(photoPick.value)},'small'),btn('Upload',()=>file.click(),'small')),file,el('div',{class:'btn-row'},drawToggle,btn('Import artwork / sheet',()=>importArtwork(),'small')),el('div',{class:'btn-row'},btn('AI Prompt Studio',()=>promptStudio(),'small'),btn('Free stencil sources',freeSources,'small')),drawBox),
    saveWrap,saveLibrary,
@@ -229,11 +229,20 @@
  // Printer units: 100 art units correspond to one inch. PDF canvas is 200 dpi.
  async function kit({S,openModal,closeModal,share,toast}){
   const id=S.project.settings.effect,project=S.project;let front=S.built.byKey.front;
-  const layers=P.layersFor(id,project.settings),imgs=new Map();
+  const layers=P.layersFor(id,project.settings),imgs=new Map(),faceImgs=new Map();
+  if(!layers.length){toast('No paper layers yet. Add artwork in Designer, or use Print for the blank card.');return}
   try{for(const l of layers)if(l.photoId&&!imgs.has(l.photoId)){
     const pic=await KS.photos.loadScaled(l.photoId,'none',1600);if(!pic)throw Error('A pop-up photo is missing. Replace it in the designer.');imgs.set(l.photoId,pic)
+  }
+  for(const sf of S.built.surfaces)for(const e of sf.elements)if(e.photo?.id){
+    const key=e.photo.id+'|'+(e.photo.filter||'none');
+    if(!faceImgs.has(key)){
+      const pic=await KS.photos.loadScaled(e.photo.id,e.photo.filter||'none',1800);
+      if(!pic)throw Error('A card photo is missing. Replace it before printing.');
+      faceImgs.set(key,pic)
+    }
   }}catch(e){toast(e.message);return}
-  const title=project.stencilName||P.designs[id].name,body=el('div',{class:'sheet designer-sheet'}),preview=el('div',{class:'kit-pages'}),outline=el('input',{type:'checkbox'}),paper=el('select',{'aria-label':'Paper size'},el('option',{value:'letter'},'US Letter'),el('option',{value:'a4'},'A4'));
+  const title=project.stencilName||project.name||P.designs[id].name,body=el('div',{class:'sheet designer-sheet'}),preview=el('div',{class:'kit-pages'}),outline=el('input',{type:'checkbox'}),includeCard=el('input',{type:'checkbox','aria-label':'Include printed card pages'}),paper=el('select',{'aria-label':'Paper size'},el('option',{value:'letter'},'US Letter'),el('option',{value:'a4'},'A4'));
   paper.value=project.settings.paper==='a4'?'a4':'letter';
   let sheets=[];
   const label=(c,s,x,y,size=17,color='#173e48')=>{c.font=size+'px Arial';c.fillStyle=color;c.fillText(s,x,y,Math.max(20,c.canvas.width/2-x-35))};
@@ -246,9 +255,18 @@
     label(ctx,'Print at 100% • '+(paper.value==='a4'?'A4':'US Letter')+' • Solid = cut   Dashed = fold',m,H-44,16);
     sheets.push({c,ctx,w:size[0],h:size[1]});return ctx
    }
+   const cardBuild=KS.build({...project,settings:{...project.settings,paper:project.stencilName?paper.value:project.settings.paper,fold:project.stencilName?foldPick.value:project.settings.fold}});
+   front=cardBuild.byKey.front;
+   if(includeCard.checked){
+    for(const sheet of cardBuild.sheets){
+      const scale=200,cv=canvas(Math.round(sheet.w*scale),Math.round(sheet.h*scale)),ctx=cv.getContext('2d');
+      KS.drawSheet(ctx,sheet,cardBuild,scale,{preview:false,getImage:(id,f)=>faceImgs.get(id+'|'+(f||'none')),guides:true});
+      sheets.push({c:cv,ctx,w:sheet.w,h:sheet.h})
+    }
+   }
    const c=page('Build your pop-up','You need cardstock, scissors, a ruler and glue.');
    const steps=[
-    '1. Print the main card separately. Fold it at the center.',
+    includeCard.checked?'1. Print the card pages in this kit. Fold at the center.':'1. Print the main card separately. Fold it at the center.',
     '2. Cut out each numbered artwork piece and its matching strip.',
     '3. Score the three dashed lines. Fold the strip to make four faces.',
     '4. Open the card to 90°. Glue A against the left page and B',
@@ -267,7 +285,7 @@
    label(c,'A',cx-25,cy+100,18);label(c,'B',cx+45,cy+side+63,18);
    label(c,'ART',cx+34,cy+22,18);label(c,'Free face',cx+side+17,cy+94,16);
    label(c,'Top view of a 90° card',m,cy+side+92,17);
-   const mock=P.sample(id);mock.paperTextures=P.prepare(layers,imgs);
+   const mock=P.fromProject({...project,settings:{...project.settings,paper:project.stencilName?paper.value:project.settings.paper,fold:project.stencilName?foldPick.value:project.settings.fold}},id,(id,f)=>faceImgs.get(id+'|'+(f||'none')));mock.paperTextures=P.prepare(layers,imgs);
    const pic=canvas(700,525);P.frame(pic.getContext('2d'),mock,id,6);
    c.drawImage(pic,W*.47,490,W*.49,W*.49*.75);
    label(c,'Assembly preview',W*.54,795,17);
@@ -297,7 +315,7 @@
    }
    sheets.forEach((p,i)=>{const fig=el('figure',{},p.c,el('figcaption',{},'Page '+(i+1)+' / '+sheets.length));preview.append(fig)})
   }
-  outline.onchange=draw;paper.onchange=draw;
+  outline.onchange=draw;includeCard.onchange=draw;paper.onchange=draw;
   const foldPick=el('select',{'aria-label':'Card fold size'},el('option',{value:'half'},'Half-fold'),el('option',{value:'quarter'},'Quarter-fold'));
   foldPick.value=project.settings.fold||'half';
   foldPick.onchange=()=>{const b=KS.build({...project,settings:{...project.settings,fold:foldPick.value,paper:paper.value}});front=b.byKey.front;draw()};
@@ -308,7 +326,7 @@
     share([new File([KS.pdf.make(result)],(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60)||'keepsake')+'-kit.pdf',{type:'application/pdf'})]);
    }catch(e){toast(e.message)}finally{save.disabled=false}
   },'primary wide');
-  body.append(head('Paper pop-up kit',closeModal),el('div',{class:'btn-row'},paper,project.stencilName?foldPick:null,el('label',{},outline,' Outline only')),preview,save,project.stencilName?null:btn('Save to My stencils',()=>KS.workbench.saveStencilCopy({name:title,base:id,layers:JSON.parse(JSON.stringify(layers))},()=>kit({S,openModal,closeModal,share,toast})),'wide'),btn('Share editable stencil file',()=>KS.workbench.exportDesign('stencil',{id:KS.portable.uid('s'),name:title,base:id,layers:JSON.parse(JSON.stringify(layers)),updated:Date.now()},()=>kit({S,openModal,closeModal,share,toast})),'wide'),hint('Includes a folding guide and separately numbered pieces for each layer. Use 100% scaling. The paper mount is a practical starting point; check clearances for your card before attaching.'));
+  body.append(head('Paper pop-up kit',closeModal),el('div',{class:'btn-row'},el('label',{class:'studio-field'},'Cutout sheet size',paper),project.stencilName?el('label',{class:'studio-field'},'Card fold',foldPick):null,el('label',{},outline,' Outline only')),el('label',{class:'template-option'},includeCard,' Include printed card pages in PDF'),hint('Custom kit · '+layers.length+' paper '+(layers.length===1?'layer':'layers')+' using the artwork, cut shapes and dimensions from your design.'),preview,save,project.stencilName?null:btn('Save to My stencils',()=>KS.workbench.saveStencilCopy({name:title,base:id,layers:JSON.parse(JSON.stringify(layers))},()=>kit({S,openModal,closeModal,share,toast})),'wide'),btn('Share editable stencil file',()=>KS.workbench.exportDesign('stencil',{id:KS.portable.uid('s'),name:title,base:id,layers:JSON.parse(JSON.stringify(layers)),updated:Date.now()},()=>kit({S,openModal,closeModal,share,toast})),'wide'),hint('Includes a folding guide and numbered pieces with matching mount strips. Swipe through the pages to inspect them. Print at 100% (actual size) using each page’s indicated paper size. The mount is a starting point; dry-fit before attaching.'));
   draw();openModal(body)
  }
  KS.designer={gallery,edit,kit};

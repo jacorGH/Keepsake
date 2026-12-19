@@ -360,6 +360,44 @@
 
   const BUILDERS = { collage: buildCollage, card: buildCard, flat: buildFlat, prints: buildPrints };
 
+  // Template visibility operates only on the built-in objects, never added items.
+  const cardTypes=['card','flat'];
+  const templateRoles={
+    front:['front-title','front-sub','front-photo','front-photo2','front-photo3'],
+    inside:['inside-msg','inside-quote','inside-photo'],
+    back:['back-text','note-msg','pc-msg']
+  };
+  KS.templateHiddenKeys=Object.entries(templateRoles).flatMap(([side,roles])=>['art','text',...roles].map(r=>side+':'+r));
+  KS.templateGroupKeys=['front:art','front:text','inside:art','inside:text','back:art','back:text'];
+  KS.cardDecorPanels={front:'Front', 'inside-left':'Inside left', 'inside-right':'Inside right', back:'Back'};
+  KS.decorFrames=[['none','None'],['single','Single line'],['double','Double line'],['dashed','Dashed'],['rounded','Rounded'],['ornate','Corner flourishes']];
+  KS.decorMotifs=[['none','None'],['stars','Stars'],['hearts','Hearts'],['leaves','Leaf sprigs'],['snowflakes','Snowflakes'],['dots','Confetti'],['diamonds','Diamonds']];
+  KS.decorPlacements=[['corners','Four corners'],['edges','Around the edges'],['top-bottom','Top & bottom'],['scatter','Scattered edge accents']];
+  KS.decorDefault={frame:'none',motif:'none',placement:'corners',color:'#b68b43',accent:'#29705c',width:1,inset:5,scale:4,bg:null};
+  KS.decorPanelBounds=(sf,key)=>sf.key==='inside'?{x:key==='inside-right'?sf.w/2:0,y:0,w:sf.w/2,h:sf.h}:{x:0,y:0,w:sf.w,h:sf.h};
+  KS.decorKeys=sf=>sf.key==='inside'?['inside-left','inside-right']:[sf.key];
+  KS.isTemplateVisible=(sf,el,settings)=>{
+    const hidden=settings.templateHidden||[];
+    if(el.extra)return true;
+    if(el.role&&hidden.includes(sf.key+':'+el.role))return false;
+    if(el.type==='text')return !hidden.includes(sf.key+':text');
+    // A personal photo placed into a template spot is not starter artwork.
+    if(el.type==='photo'&&el.photo?.id)return true;
+    return !hidden.includes(sf.key+':art');
+  };
+  function decorateCard(sf,settings){
+    const backgrounds=[],borders=[];
+    for(const key of KS.decorKeys(sf)){
+      const cfg=settings.cardDecor?.[key];if(!cfg)continue;
+      const d={...KS.decorDefault,...cfg},bounds=KS.decorPanelBounds(sf,key);
+      if(d.bg)backgrounds.push(R(bounds.x,bounds.y,bounds.w,bounds.h,{fill:d.bg,customDecoration:true}));
+      if(d.frame!=='none'||d.motif!=='none')borders.push({type:'cardDecor',...bounds,decoration:d,customDecoration:true});
+    }
+    // Art and photo slots are below the new frame; personal additions remain topmost.
+    const firstExtra=sf.elements.findIndex(e=>e.extra),i=firstExtra<0?sf.elements.length:firstExtra;
+    sf.elements=[...backgrounds,...sf.elements.slice(0,i),...borders,...sf.elements.slice(i)];
+  }
+
   // Build a project and merge the user's per-role content (photos, text, style overrides).
   KS.build = function (pr) {
     const b = BUILDERS[pr.type](pr);
@@ -387,6 +425,10 @@
         return n;
       });
     });
+    if(cardTypes.includes(pr.type))for(const sf of b.surfaces){
+      sf.elements=sf.elements.filter(el=>KS.isTemplateVisible(sf,el,pr.settings));
+      decorateCard(sf,pr.settings);
+    }
     b.paper = KS.paper?.isClassic(pr.settings.effect) ? KS.paper.layersFor(pr.settings.effect,pr.settings) : null;
     b.byKey = Object.fromEntries(b.surfaces.map((s) => [s.key, s]));
     return b;

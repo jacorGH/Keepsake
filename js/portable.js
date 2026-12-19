@@ -37,6 +37,24 @@
  }
  const layers=v=>{valid(Array.isArray(v)&&v.length>=1&&v.length<=6,'A stencil needs 1–6 layers.');return v.map(layer)};
  const oneOf=(v,values)=>values.includes(v);
+ function presentationSettings(type,s){
+  const out={};
+  if(s.templateHidden!=null){
+   valid(['card','flat'].includes(type)&&Array.isArray(s.templateHidden)&&s.templateHidden.length<=KS.templateHiddenKeys.length&&s.templateHidden.every(k=>KS.templateHiddenKeys.includes(k)),'Invalid template visibility settings.');
+   out.templateHidden=[...new Set(s.templateHidden)]
+  }
+  if(s.cardDecor!=null){
+   valid(['card','flat'].includes(type)&&goodObj(s.cardDecor)&&Object.keys(s.cardDecor).length<=4,'Invalid card decorations.');
+   out.cardDecor={};
+   for(const [key,v] of Object.entries(s.cardDecor)){
+    valid(own(KS.cardDecorPanels,key)&&goodObj(v)&&(type==='card'||!key.startsWith('inside-')),'Invalid decoration panel.');
+    const d={...KS.decorDefault,...v};
+    valid(KS.decorFrames.some(([k])=>k===d.frame)&&KS.decorMotifs.some(([k])=>k===d.motif)&&KS.decorPlacements.some(([k])=>k===d.placement)&&color(d.color)&&color(d.accent)&&(d.bg==null||color(d.bg))&&num(d.width,.5,3)&&num(d.inset,2,14)&&num(d.scale,1.5,9),'Invalid border or accent style.');
+    out.cardDecor[key]={frame:d.frame,motif:d.motif,placement:d.placement,color:d.color,accent:d.accent,width:d.width,inset:d.inset,scale:d.scale,bg:d.bg}
+   }
+  }
+  return out
+ }
  function settings(type,s){
   valid(goodObj(s));const d=KS.DEFAULTS[type],out={...d};
   const enums={paper:Object.keys(KS.PAPERS),orient:['portrait','landscape'],layout:KS.LAYOUTS.map(l=>l.id),frame:['none','border','polaroid'],theme:Object.keys(KS.THEMES),fold:['half','quarter'],front:['art','full','clean','framed','trio','text'],insideLeft:['art','blank','photo','quote'],back:['none','note','postcard'],printOn:['exact','letter'],mode:['different','repeat'],size:type==='flat'?['4x6','5x7']:Object.keys(KS.PRINT_SIZES)};
@@ -49,8 +67,8 @@
    out[k]=v
   }
   if(s.effect!=null){valid(own(P.designs,s.effect)||own(KS.art.names,s.effect),'Unknown card effect.');out.effect=s.effect}
-  if(s.popupLayers!=null){valid(type==='card'&&P.isClassic(out.effect));out.popupLayers=layers(s.popupLayers)}
-  return out
+  if(s.popupLayers!=null){valid(type==='card'&&P.isClassic(out.effect));out.popupLayers=Array.isArray(s.popupLayers)&&s.popupLayers.length===0?[]:layers(s.popupLayers)}
+  return Object.assign(out,presentationSettings(type,s))
  }
  function styleValue(key,x){
    const opts={align:['left','center','right'],valign:['top','middle','bottom'],frame:['none','sticker','shadow','border','polaroid']};
@@ -130,7 +148,7 @@
     if(!isStencil)for(const c of Object.values(p.content||{}))if(c.photo?.id&&!imgs.has(c.photo.id)){delete c.photo;missing++}
     let ls=isStencil?p.layers:p.settings?.popupLayers;
     if(ls){const keep=ls.filter(l=>!l.photoId||imgs.has(l.photoId));missing+=ls.length-keep.length;
-     if(isStencil)p.layers=keep.length?keep:P.layersFor(p.base);else if(keep.length)p.settings.popupLayers=keep;else delete p.settings.popupLayers}
+     if(isStencil)p.layers=keep.length?keep:P.layersFor(p.base);else p.settings.popupLayers=keep}
   }
   projects.forEach(x=>prune(x));stencils.forEach(x=>prune(x,true));
   const ids=kind==='backup'?[...imgs.keys()]:[...new Set([...projects.flatMap(refsProject),...stencils.flatMap(refsStencil)])];
@@ -184,5 +202,5 @@
   for(const m of meta)KS.photos.meta.set(m.id,m);
   return {projects,stencils,photos:photos.length}
  }
- KS.portable={exportFile,read,restore,uid,clone,refsProject,refsStencil,layer,layers,textFormatting};
+ KS.portable={exportFile,read,restore,uid,clone,refsProject,refsStencil,layer,layers,textFormatting,presentationSettings};
 })();

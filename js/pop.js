@@ -1,4 +1,4 @@
-KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditable})=>{
+KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditable,templateTools})=>{
  const {motif,star}=KS.art;
  const P=KS.paper,names={...KS.art.names,...Object.fromEntries(Object.entries(P.designs).map(([k,d])=>[k,d.name]))};
  const effect=()=>S.project.settings.effect||'wings';
@@ -20,7 +20,7 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
      }},icon,label))
    }
    const actions=h('div',{class:'btn-row popup-actions'},btn('▷ Preview',()=>view(S.built,effect()),'primary'),btn('Paper kit',kit),classic?btn('Designer',()=>KS.designer.edit({S,openModal,closeModal,pushHistory,changed,toast})):null);
-   return h('div',null,actions,classic?h('h4',{class:'panel-label'},'Traditional paper pop-ups'):null,classic?designs:null,h('h4',{class:'panel-label'},'Animated effects'),choices,
+   return h('div',null,actions,templateTools?.(),classic?h('h4',{class:'panel-label'},'Traditional paper pop-ups'):null,classic?designs:null,h('h4',{class:'panel-label'},'Animated effects'),choices,
    hint('Choose an effect, design your own layers, or tap text on the card to edit your message.'))
  }
  // Only visible text and layout settings travel in a link. No database or photo references.
@@ -64,11 +64,12 @@ KS.pop=({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,saveEditab
    const s=p.settings;
    if(!['flat','card'].includes(p.type)||!Object.hasOwn(names,s.effect)||!Object.hasOwn(KS.THEMES,s.theme))throw Error();
    if(s.popupLayers!=null){
-      if(!P.isClassic(s.effect)||!Array.isArray(s.popupLayers)||!s.popupLayers.length||s.popupLayers.length>6)throw Error();
+      if(!P.isClassic(s.effect)||!Array.isArray(s.popupLayers)||s.popupLayers.length>6)throw Error();
       for(const l of s.popupLayers){
        if(l.piece==='photo'||l.photoId)throw Error();KS.portable.layer(l)
       }
    }
+   Object.assign(s,KS.portable.presentationSettings(p.type,s));
    for(const list of Object.values(p.extras)){
      if(!Array.isArray(list)||list.some(e=>e.type!=='text'||[e.fx,e.fy,e.fw,e.fh,e.rot||0].some(n=>!Number.isFinite(n)||Math.abs(n)>1000)))throw Error()
    }

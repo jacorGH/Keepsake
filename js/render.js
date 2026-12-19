@@ -170,12 +170,83 @@
     KS.text.draw(ctx,el,s);
   }
 
+  // Resolution-independent decoration geometry, shared by editing, printing and e-cards.
+  function cardDecoration(ctx,w,h,d){
+    const min=Math.min(w,h),pad=min*d.inset/100,stroke=min*.003*d.width;
+    const x=w/2-pad,y=h/2-pad;
+    ctx.save();ctx.beginPath();ctx.rect(-w/2,-h/2,w,h);ctx.clip();
+    ctx.strokeStyle=d.color;ctx.lineWidth=stroke;ctx.lineCap='round';ctx.lineJoin='round';
+    const frame=(inset=0,radius=0)=>{
+      const a=x-inset,b=y-inset;if(a<=0||b<=0)return;
+      roundRect(ctx,-a,-b,2*a,2*b,radius);ctx.stroke()
+    };
+    if(d.frame==='single')frame();
+    if(d.frame==='double'){frame();frame(Math.max(stroke*2.5,min*.013))}
+    if(d.frame==='rounded')frame(0,min*.065);
+    if(d.frame==='dashed'){ctx.setLineDash([min*.018,min*.012]);frame();ctx.setLineDash([])}
+    if(d.frame==='ornate'){
+      frame(min*.014);const l=min*.115;
+      for(const sx of [-1,1])for(const sy of [-1,1]){
+        ctx.save();ctx.translate(sx*x,sy*y);ctx.scale(-sx,-sy);
+        ctx.beginPath();ctx.moveTo(0,l);ctx.lineTo(0,l*.22);ctx.quadraticCurveTo(0,0,l*.22,0);ctx.lineTo(l,0);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(l*.18,l*.68);ctx.bezierCurveTo(l*.38,l*.28,l*.65,l*.16,l*.86,l*.24);ctx.stroke();
+        ctx.fillStyle=d.accent;ctx.beginPath();ctx.arc(l*.18,l*.68,stroke*1.5,0,2*Math.PI);ctx.fill();ctx.restore()
+      }
+    }
+    if(d.motif==='none'){ctx.restore();return}
+    const r=min*d.scale/100,edge=Math.max(pad+min*.012,r*1.1);
+    const ax=Math.max(0,w/2-edge),ay=Math.max(0,h/2-edge);
+    function mark(px,py,size,rot=0,alt=false){
+      ctx.save();ctx.translate(px,py);ctx.rotate(rot);ctx.scale(size,size);ctx.fillStyle=alt?d.accent:d.color;ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=.085;
+      if(d.motif==='stars'){
+        ctx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,q=i%2?.43:1;const xx=Math.cos(a)*q,yy=Math.sin(a)*q;i?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy)}ctx.closePath();ctx.fill()
+      }else if(d.motif==='hearts'){
+        ctx.beginPath();ctx.moveTo(0,.97);ctx.bezierCurveTo(-.9,.32,-1.22,-.26,-.76,-.65);ctx.bezierCurveTo(-.46,-.93,-.15,-.78,0,-.43);ctx.bezierCurveTo(.15,-.78,.46,-.93,.76,-.65);ctx.bezierCurveTo(1.22,-.26,.9,.32,0,.97);ctx.fill()
+      }else if(d.motif==='leaves'){
+        ctx.strokeStyle=d.color;ctx.beginPath();ctx.moveTo(-.8,.85);ctx.quadraticCurveTo(-.12,-.35,.85,-.84);ctx.stroke();
+        for(let i=0;i<4;i++)for(const side of [-1,1]){
+          ctx.save();ctx.translate(-.60+i*.39,.53-i*.40);ctx.rotate(side*.8-.6);ctx.fillStyle=i%2?d.accent:d.color;
+          ctx.beginPath();ctx.ellipse(0,side*.27,.14,.35,0,0,2*Math.PI);ctx.fill();ctx.restore()
+        }
+      }else if(d.motif==='snowflakes'){
+        for(let i=0;i<6;i++){ctx.save();ctx.rotate(i*Math.PI/3);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-1);ctx.moveTo(-.25,-.62);ctx.lineTo(0,-.38);ctx.lineTo(.25,-.62);ctx.stroke();ctx.restore()}
+      }else if(d.motif==='diamonds'){
+        ctx.beginPath();ctx.moveTo(0,-1);ctx.lineTo(.65,0);ctx.lineTo(0,1);ctx.lineTo(-.65,0);ctx.closePath();ctx.fill()
+      }else{
+        for(let i=0;i<3;i++){ctx.fillStyle=i%2?d.accent:d.color;ctx.beginPath();ctx.arc(Math.cos(i*2.1)*.5,Math.sin(i*2.1)*.5,.21+i*.045,0,2*Math.PI);ctx.fill()}
+      }
+      ctx.restore()
+    }
+    for(const sx of [-1,1])for(const sy of [-1,1]){
+      const a=Math.atan2(-sy,-sx)+Math.PI/4;mark(sx*ax,sy*ay,r,a,sy>0);
+      if(d.placement==='scatter'||d.placement==='corners'){
+        mark(sx*Math.max(0,ax-r*1.65),sy*ay,r*.44,a,true);
+        mark(sx*ax,sy*Math.max(0,ay-r*1.65),r*.35,a,false);
+      }
+    }
+    if(d.placement!=='corners'){
+      const n=Math.max(1,Math.min(10,Math.floor(ax*2/(r*3.3))-1));
+      for(const sy of [-1,1])for(let i=1;i<=n;i++){
+        const q=i/(n+1),k=d.placement==='scatter'?(i%3===0?.8:.40):.68;
+        mark(-ax+2*ax*q,sy*(ay-(d.placement==='scatter'&&i%2?r*.9:0)),r*k,sy>0?Math.PI:0,i%2===0)
+      }
+      if(d.placement==='edges'||d.placement==='scatter'){
+        const m=Math.max(1,Math.min(12,Math.floor(ay*2/(r*3.3))-1));
+        for(const sx of [-1,1])for(let i=1;i<=m;i++){
+          const q=i/(m+1);mark(sx*(ax-(d.placement==='scatter'&&i%2?r*.8:0)),-ay+2*ay*q,r*(i%2?.6:.42),sx*Math.PI/2,i%2===0)
+        }
+      }
+    }
+    ctx.restore()
+  }
+
   function drawEl(ctx, el, s, o) {
     ctx.save();
     ctx.translate((el.x + el.w / 2) * s, (el.y + el.h / 2) * s);
     if (el.rot) ctx.rotate((el.rot * Math.PI) / 180);
     const w = el.w * s, h = el.h * s;
-    if(el.type==='insideArt'&&KS.paper?.isClassic(el.effect)){
+    if(el.type==='cardDecor')cardDecoration(ctx,w,h,el.decoration);
+    else if(el.type==='insideArt'&&KS.paper?.isClassic(el.effect)){
       KS.paper.decor(ctx,w,h,el.effect,true);
     }else if(el.type==='insideArt'){
       KS.art.motif(ctx,el.effect==='plain'?'love':el.effect,0,0,w*.64,-.09);

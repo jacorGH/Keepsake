@@ -84,6 +84,10 @@
         p.content={'front-title':{text:d.title},'front-sub':{text:d.sub},'inside-msg':{text:d.msg}};
       }
     }
+    if(pop==='custom'){
+      p.settings.templateHidden=[...KS.templateGroupKeys];
+      p.settings.popupLayers=[];
+    }
     await KS.db.put('projects', p);
     openProject(p);
     if(pop==='custom')KS.designer.edit({S,openModal,closeModal,pushHistory,changed,toast});
@@ -103,6 +107,7 @@
   // ================= EDITOR =================
   function openProject(p) {
     S.project = p;
+    $('#decorateCard').hidden=!['card','flat'].includes(p.type);
     $('#send').hidden=$('[data-tab="pop"]').hidden=!['flat','card'].includes(p.type);
     S.project.settings = Object.assign({}, KS.DEFAULTS[p.type], p.settings);
     S.project.content = p.content || {};
@@ -742,9 +747,114 @@
     return row;
   }
 
+  const isCard=()=>['card','flat'].includes(S.project?.type);
+  const templateName=r=>({'front-title':'Cover title','front-sub':'Cover subtitle','front-photo':'Cover photo spot','front-photo2':'Second photo spot','front-photo3':'Third photo spot','inside-msg':'Inside message','inside-quote':'Inside quote','inside-photo':'Inside photo spot','back-text':'Back signature','note-msg':'Back note','pc-msg':'Postcard message'}[r]||r);
+  function setTemplateHidden(keys){
+    S.project.settings.templateHidden=[...new Set(keys)];
+  }
+  function toggleTemplateKey(key,hide){
+    const keys=new Set(S.project.settings.templateHidden||[]);
+    if(hide)keys.add(key);else keys.delete(key);
+    setTemplateHidden(keys)
+  }
+  function removeTemplateItem(el){
+    pushHistory();toggleTemplateKey(curSurf().key+':'+el.role,true);S.sel=null;changed(true);toast('Template item removed. Restore it in Template elements.')
+  }
+  function surfacePreview(cv,sf,bounds=null){
+    const r=bounds||{x:0,y:0,w:sf.w,h:sf.h},scale=Math.min(560/r.w,370/r.h);
+    cv.width=Math.max(1,Math.round(r.w*scale));cv.height=Math.max(1,Math.round(r.h*scale));
+    const c=cv.getContext('2d');c.translate(-r.x*scale,-r.y*scale);KS.drawSurface(c,sf,scale,{preview:false,getImage:(id,f)=>KS.photos.get(id,f)})
+  }
+  function templateEditor(){
+    if(!isCard())return;
+    let side=curSurf().key;
+    const preview=h('canvas',{class:'card-style-preview'}),tabs=h('div',{class:'chips style-tabs'}),controls=h('div',{class:'template-controls'}),status=h('p',{class:'hint','aria-live':'polite'});
+    const body=h('div',{class:'sheet studio-sheet'},h('div',{class:'sheet-head'},h('h3',null,'Template elements'),btn('Done',closeModal,'primary small')),
+      h('p',{class:'hint'},'Show or hide starter artwork and text. Your added photos, new text boxes and decorations are kept. Edited template text is hidden, not erased, and can be restored.'),tabs,preview,controls,
+      h('div',{class:'btn-row'},btn('Clear starter design',()=>{
+        pushHistory();setTemplateHidden([...S.project.settings.templateHidden||[],...KS.templateGroupKeys]);
+        const settings=S.project.settings;
+        if(S.project.type==='card'&&KS.paper.isClassic(settings.effect)&&settings.popupLayers==null)settings.popupLayers=[];
+        else if(!settings.effect)settings.effect='plain';
+        S.sel=null;changed(true);refresh();toast('Starter design cleared. Your own additions are kept.')
+      },'danger'),btn('Restore template items',()=>{pushHistory();setTemplateHidden([]);changed(true);refresh();toast('Template artwork and text restored.')},'small')),
+      status,h('p',{class:'hint'},'Use the Pop-up Designer to add or remove paper layers. Clearing starter artwork does not delete photos from your library.'));
+    function refresh(){
+      const sf=S.built.byKey[side]||curSurf(),hides=new Set(S.project.settings.templateHidden||[]),artKey=side+':art',textKey=side+':text';
+      tabs.replaceChildren(...S.built.surfaces.map(s=>h('button',{class:'chip'+(s.key===side?' on':''),'aria-pressed':s.key===side?'true':'false',onclick:()=>{side=s.key;refresh()}},s.label)));
+      surfacePreview(preview,sf);
+      const source=KS.build({...S.project,settings:{...S.project.settings,templateHidden:[]}}).byKey[side];
+      function check(key,label,on,disabled=false){
+        const input=h('input',{type:'checkbox',checked:on,disabled,'aria-label':label,onchange:e=>{pushHistory();toggleTemplateKey(key,!e.target.checked);S.sel=null;changed(true);refresh()}});
+        return h('label',{class:'template-option'},input,h('span',null,label));
+      }
+      controls.replaceChildren(check(artKey,'Show starter artwork, borders & empty photo spots',!hides.has(artKey)),check(textKey,'Show template text',!hides.has(textKey)));
+      const roles=source.elements.filter(e=>e.role&&!e.extra);
+      if(roles.length){
+        controls.append(h('h4',null,'Individual template items'));
+        for(const el of roles){
+          const groupHidden=el.type==='text'?hides.has(textKey):el.type==='photo'&&!el.photo?.id?hides.has(artKey):false;
+          controls.append(check(side+':'+el.role,templateName(el.role),!groupHidden&&!hides.has(side+':'+el.role),groupHidden))
+        }
+      }
+      if(S.project.type==='card'&&KS.paper.isClassic(S.project.settings.effect)){
+        const n=KS.paper.layersFor(S.project.settings.effect,S.project.settings).length;
+        const clear=btn('Remove all pop-up layers',()=>{pushHistory();S.project.settings.popupLayers=[];changed(true);refresh();toast('All pop-up layers removed.')},'small danger');clear.disabled=n===0;
+        const restore=btn('Restore base pop-up layers',()=>{if(n&& !confirm('Replace your current paper layers with the original template layers?'))return;pushHistory();delete S.project.settings.popupLayers;changed(true);refresh()},'small');
+        controls.append(h('h4',null,'Paper pop-ups'),h('p',{class:'hint'},n+' of 6 layers'),h('div',{class:'btn-row'},clear,restore));
+      }
+      status.textContent='Changes are saved to this design. Undo is available.';
+    }
+    refresh();openModal(body)
+  }
+  function decorationEditor(){
+    if(!isCard())return;
+    const panels=S.built.surfaces.flatMap(sf=>KS.decorKeys(sf));
+    let panel=curSurf().key==='inside'?'inside-left':curSurf().key;
+    const draft=JSON.parse(JSON.stringify(S.project.settings.cardDecor||{}));
+    const preview=h('canvas',{class:'card-style-preview'}),tabs=h('div',{class:'chips style-tabs'}),controls=h('div',{class:'decor-controls'});
+    const presets={
+      'Classic stars':{frame:'double',motif:'stars',placement:'corners',color:'#b68b43',accent:'#287263',scale:3.6},
+      'Midnight sparkle':{frame:'single',motif:'stars',placement:'scatter',color:'#e8bc66',accent:'#f6dda1',scale:3,bg:'#17344a'},
+      'Winter wonder':{frame:'double',motif:'snowflakes',placement:'edges',color:'#346879',accent:'#9dc4d3',scale:3.3},
+      'Botanical':{frame:'ornate',motif:'leaves',placement:'corners',color:'#426e59',accent:'#b38f3c',scale:5},
+      'Celebration':{frame:'dashed',motif:'dots',placement:'scatter',color:'#d35d52',accent:'#d6aa36',scale:4},
+      'Romantic':{frame:'rounded',motif:'hearts',placement:'top-bottom',color:'#a04659',accent:'#d19187',scale:3.6},
+      'Minimal':{frame:'single',motif:'none',color:'#436671',width:.9,scale:4}
+    };
+    const surfaceKey=()=>panel.startsWith('inside-')?'inside':panel;
+    const current=()=>({...KS.decorDefault,...draft[panel]});
+    function repaint(){
+      const b=KS.build({...S.project,settings:{...S.project.settings,cardDecor:draft}}),sf=b.byKey[surfaceKey()];
+      if(sf)surfacePreview(preview,sf,KS.decorPanelBounds(sf,panel));
+    }
+    function change(k,v){draft[panel]={...current(),[k]:v};repaint()}
+    function refresh(){
+      tabs.replaceChildren(...panels.map(k=>h('button',{class:'chip'+(k===panel?' on':''),'aria-pressed':k===panel?'true':'false',onclick:()=>{panel=k;refresh()}},KS.cardDecorPanels[k])));
+      const d=current(),field=(label,node)=>h('label',{class:'studio-field'},h('span',null,label),node);
+      const sel=(label,options,key)=>{const n=h('select',{'aria-label':label,onchange:e=>change(key,e.target.value)},options.map(([v,l])=>h('option',{value:v},l)));n.value=d[key];return field(label,n)};
+      const color=(label,key,value=d[key])=>field(label,h('input',{type:'color','aria-label':label,value,oninput:e=>change(key,e.target.value)}));
+      const range=(label,key,min,max,step)=>{const val=h('span',{class:'val'},String(d[key])),r=h('input',{type:'range','aria-label':label,min,max,step,value:d[key],oninput:e=>{val.textContent=e.target.value;change(key,+e.target.value)}});return h('label',{class:'studio-field'},h('span',null,label,val),r)};
+      const preset=h('select',{'aria-label':'Decoration preset',onchange:e=>{if(e.target.value){draft[panel]={...KS.decorDefault,...presets[e.target.value]};refresh()}}},h('option',{value:''},'Choose a preset…'),Object.keys(presets).map(k=>h('option',{value:k},k)));
+      const bg=h('input',{type:'checkbox','aria-label':'Custom panel background',checked:!!d.bg,onchange:e=>{change('bg',e.target.checked?KS.THEMES[S.project.settings.theme].panel:null);refresh()}});
+      controls.replaceChildren(field('Quick style',preset),h('div',{class:'source-filter-grid'},sel('Border style',KS.decorFrames,'frame'),sel('Accent design',KS.decorMotifs,'motif')),sel('Accent placement',KS.decorPlacements,'placement'),
+        h('div',{class:'decor-colors'},color('Border & accent color','color'),color('Second accent color','accent')),
+        h('div',{class:'source-filter-grid'},range('Border thickness','width',.5,3,.1),range('Edge spacing','inset',2,14,.5)),
+        range('Accent size','scale',1.5,9,.5),h('label',{class:'template-option'},bg,'Custom panel background'),
+        d.bg?color('Background color','bg'):null,
+        h('div',{class:'btn-row'},btn('Copy to all panels',()=>{const v=current();for(const k of panels)draft[k]={...v};refresh();toast('Decoration copied to every panel.')},'small'),btn('Remove decoration',()=>{delete draft[panel];refresh()},'small danger')));
+      repaint()
+    }
+    const body=h('div',{class:'sheet studio-sheet'},h('div',{class:'sheet-head'},h('h3',null,'Borders & accents'),btn('Cancel',closeModal,'small')),tabs,preview,
+      h('p',{class:'hint'},'Create your own border and corner art for each panel. For a clean background, remove the original artwork under Template elements.'),controls,
+      btn('Apply decorations',()=>{pushHistory();S.project.settings.cardDecor=draft;changed(true);closeModal();toast('Decorations applied.')},'primary wide'));
+    refresh();openModal(body)
+  }
+  const templateTools=()=>h('div',{class:'btn-row template-tools'},btn('Template elements',templateEditor,'small'),btn('Borders & accents',decorationEditor,'small'));
+
   function designPanel() {
     const s = S.project.settings;
-    return h('div', { class: 'panel' }, SCHEMA[S.project.type].filter((d) => !(d.hide && d.hide(s))).map((d) => control(d, s)),
+    return h('div', { class: 'panel' }, isCard()?templateTools():null, SCHEMA[S.project.type].filter((d) => !(d.hide && d.hide(s))).map((d) => control(d, s)),
       h('p', { class: 'hint' }, 'Tap any text on the page to edit it.'));
   }
 
@@ -756,7 +866,7 @@
       return h('div', { class: 'panel' }, head,
         h('div', { class: 'btn-row scroll' }, btn('＋ Library', () => $('#fileInput').click(), 'primary'), btn('Camera', () => $('#camInput').click()), btn('Paste', pasteImage), btn('From web', webModal)),
         KS.photos.list().length ? tray(pickPhoto) : h('div', { class: 'empty-tray' }, 'No photos yet — add some above.'),
-        el.extra ? extraActions(el) : null);
+        el.extra ? extraActions(el) : isCard()?btn('Remove photo spot',()=>removeTemplateItem(el),'danger small'):null);
     }
     const upd = (props, key) => { pushHistory(key); setPhotoProp(el.role, props); };
     const zoom = h('input', { id: 'zoomRange', type: 'range', min: 1, max: 5, step: 0.01, value: ph.zoom || 1, oninput: (e) => upd({ zoom: parseFloat(e.target.value) }, 'zoom-' + el.role) });
@@ -773,7 +883,7 @@
       h('div', { class: 'field' }, h('label', null, 'Filter'),
         h('div', { class: 'filters' }, KS.FILTERS.map(([k, l, css]) => h('button', { class: 'filt' + ((ph.filter || 'none') === k ? ' on' : ''), onclick: () => { upd({ filter: k }); renderDock(); } },
           h('img', { src: filt, alt: '', style: css ? `filter:${css}` : '' }), h('small', null, l))))),
-      el.extra ? extraPhotoControls(el) : null,
+      el.extra ? extraPhotoControls(el) : isCard()?btn('Remove photo spot',()=>removeTemplateItem(el),'small danger'):null,
       h('div', { class: 'field' }, h('label', null, 'Replace with'), tray((id) => { pushHistory(); assign(el.role, id); changed(true); })),
       h('p', { class: 'hint' }, el.extra ? 'Drag to move. Corner dots: ⤡ resize, ↻ rotate. Pinch to resize.' : 'Drag the photo on the page to reposition. Pinch to zoom.'));
   }
@@ -970,7 +1080,7 @@
       }
     }
     const panel=h('div',{class:'panel text-panel'},
-      h('div',{class:'ed-sub'},h('b',null,'Text'),btn('Done',()=>{S.sel=null;renderDock();requestRender()},'primary small')),
+      h('div',{class:'ed-sub'},h('b',null,'Text'),!el.extra&&isCard()?btn('Remove text box',()=>removeTemplateItem(el),'danger small'):null,btn('Done',()=>{S.sel=null;renderDock();requestRender()},'primary small')),
       ta,
       h('div',{class:'text-scope'},h('label',null,'Format',scopeSelect),scopeNote),
       h('div',{class:'text-quick'},
@@ -1189,6 +1299,7 @@
     $('#btnPrint').onclick = openPrint;
     $('#addPhoto').onclick = () => addExtra('photo');
     $('#addText').onclick = () => addExtra('text');
+    $('#decorateCard').onclick = decorationEditor;
     $('#projName').onclick = () => {
       const n = prompt('Project name', S.project.name);
       if (n && n.trim()) { S.project.name = n.trim(); $('#projName').textContent = S.project.name; scheduleSave(); }
@@ -1221,7 +1332,7 @@
   $('#openPrompt').onclick=()=>KS.workbench.promptStudio();
   $('#openSources').onclick=()=>KS.workbench.freeSources();
   $('#btnFiles').onclick=KS.workbench.projectMenu;
-  const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock,saveEditable:(p)=>KS.workbench.exportDesign('card',p)});
+  const pop=KS.pop({S,h,btn,openModal,closeModal,toast,share,pushHistory,changed,renderDock,templateTools,saveEditable:(p)=>KS.workbench.exportDesign('card',p)});
   KS.art.hero($('#hero').getContext('2d'));
   $('#start').onclick=()=>$('#occasionTitle').scrollIntoView({behavior:'smooth'});
   $('#demo').onclick=pop.demo;

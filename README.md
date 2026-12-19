@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 7.3 · Always distribute this project as `keepsake.zip`.
+Release 7.5 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -108,3 +108,17 @@ manifest.webmanifest  icons/   PWA install
 - The compact point-size input and slider honor exact sizes when manually changed. Auto-fit is now explicit, with a displayed fit percentage and an overfull text warning. Enlarge the box or enable Auto-fit if a chosen size does not fit. Alignment, vertical alignment and line spacing apply to the whole box.
 - Mixed-font text is laid out in points and drawn by the same canvas renderer for screen, print/PDF, animated GIFs, and 3D previews. Text box positions and style runs are included in editable design files, backups and eligible interactive links. Links still have their existing length limit; long/photo cards can use editable sharing or GIF.
 - Read mode shows the complete inside spread when a text box sits on or crosses onto the left page; this prevents text from being cut off in the recipient's flat reading view.
+
+## Release 7.4 — Multi-image artwork import
+
+- In **Designer → Import artwork / sheet**, select up to six image files at once, or use **Add images** to collect them in smaller batches. Each file is an independent cutout with its own preview, inclusion checkbox, name, crop and removal control.
+- A single file can still be split into a contact sheet. Multiple source images automatically use one cutout per file; contact sheets should be imported separately. The six-layer maximum remains in effect; **Add** respects the remaining layer slots and **Replace** uses the full six slots.
+- Background removal and artwork filters apply to the entire selection. Individual images are resized to a maximum of 1600 pixels on the long side when loaded as a multi-image batch, preserving 2400-pixel support for a single contact sheet. All processing remains local.
+- The same importer is available when creating a new editable stencil. Imported images stay embedded in existing editable card/stencil exports and backups.
+
+## Release 7.5 — Blank cards, editable template items, custom decorations and paper kits
+
+- New custom pop-up cards start with blank faces and zero paper layers. Other templates retain their starter design until you hide it.
+- **Design → Template elements** controls starter artwork, borders, empty photo spots and template text per face. Remove a single template text box directly from the text editor, clear starter items on all faces, or restore them. Added items and filled personal photo spots are preserved. Remove all paper pop-ups or restore the base layers separately; the designer can save zero layers. Changes support Undo.
+- **Decorate / Borders & accents** adds independently editable decoration to the cover, each inside panel, and the back. Choose borders, stars, hearts, leaves, snowflakes, confetti and diamonds, with customizable placement, spacing, accent size, thickness, colors and optional paper background. Use presets or copy a style to all panels. Printed pages, interactive links, card exports and backups preserve the choices.
+- **Paper kit** uses the actual card's cutouts, shape choices, mount depth, and printed face artwork for its assembly preview. Optionally include the designed card pages in the same PDF with the numbered cutting and folding templates. Subject cut lines use a simplified convex boundary, not an exact detailed contour; test fit before gluing.

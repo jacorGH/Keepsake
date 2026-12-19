@@ -20,7 +20,7 @@ KS.workbenchInit=({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,ope
      const result=await Q.exportFile(kind,selection);
      const file=result.file;
      body.replaceChildren(h('div',{class:'file-ready'},h('span',{class:'file-symbol'},'↓'),h('div',null,h('b',null,file.name),h('small',null,mb(file.size)+' · Editable Keepsake file'))),
-       result.missing?hint('Some previously deleted photos were unavailable. Their empty slots or default layers were used in the file.'):null,
+       result.missing?hint('Some previously deleted photos were unavailable. Empty slots or remaining pop-up layers were preserved in the file.'):null,
        kind==='backup'?hint('Includes every saved project, stencil and library photo. Keep a copy in Files, iCloud Drive, or another safe place.'):hint('Includes editable artwork and source images. To open this file, your recipient can choose Backup & import → Choose file in Keepsake.'),
        btn('Share or save file',()=>shareFile(file),'primary wide'),btn('Download file',()=>download(file),'wide'),
        hint('Files may contain personal images and messages. Anyone who receives a copy can open them.'));

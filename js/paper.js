@@ -256,9 +256,9 @@
    c.restore();
   }
  }
- function drawSurface(sf,sz=550){
+ function drawSurface(sf,sz=550,getImage=()=>null){
   const scale=sz/Math.max(sf.w,sf.h),c=make(Math.round(sf.w*scale),Math.round(sf.h*scale));
-  KS.drawSurface(c.getContext('2d'),sf,scale,{preview:false,getImage:()=>null});return c
+  KS.drawSurface(c.getContext('2d'),sf,scale,{preview:false,getImage});return c
  }
  function split(p){
   if(!p.inside)return;
@@ -270,8 +270,14 @@
   const d=P.designs[id],b=KS.build({type:'card',settings:{...KS.DEFAULTS.card,theme:d.theme,front:'art',insideLeft:'art',effect:id},content:{'front-title':{text:d.title},'front-sub':{text:d.sub},'inside-msg':{text:d.msg}}});
   const p={};b.surfaces.forEach(sf=>p[sf.key]=drawSurface(sf));split(p);p.paperTextures=prepare(P.layersFor(id));return p
  }
- function thumb(id,width=420,height=320){
-  const c=make(width,height);frame(c.getContext('2d'),sample(id),id,6);return c
+ function fromProject(project,base=project.settings.effect,getImage=(id,f)=>KS.photos.get(id,f),sz=700){
+  const b=KS.build({...project,settings:{...project.settings,effect:base}}),p={};
+  b.surfaces.forEach(sf=>p[sf.key]=drawSurface(sf,sz,getImage));split(p);p.paperTextures=prepare(b.paper||[]);return p
  }
- Object.assign(P,{texture,prepare,frame,split,sample,thumb});
+ function thumb(id,width=420,height=320){
+  const c=make(width,height),d=P.designs[id];
+  const p=id==='custom'?fromProject({type:'card',settings:{...KS.DEFAULTS.card,theme:d.theme,front:'art',insideLeft:'art',effect:id,templateHidden:KS.templateGroupKeys,popupLayers:[]},content:{}},id,()=>null):sample(id);
+  frame(c.getContext('2d'),p,id,6);return c
+ }
+ Object.assign(P,{texture,prepare,frame,split,sample,fromProject,thumb});
 })();
