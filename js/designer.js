@@ -10,7 +10,7 @@
  const canvas=(w,h)=>el('canvas',{width:w,height:h});
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  // Shared mobile photo library picker: selects original photo IDs (no duplication).
- function pickAssets({openModal,close,toast,onChoose,initialIds=[],limit=6,capacity=null,usedIds=[],allowUpload=true,title='Photo art assets',actionLabel='Add selected as pop-ups'}){
+ function pickAssets({openModal,close,toast,onChoose,onEdit=null,initialIds=[],limit=6,capacity=null,usedIds=[],allowUpload=true,title='Photo art assets',actionLabel='Add selected as pop-ups'}){
   const selected=new Set(initialIds.filter(id=>KS.photos.has(id)).slice(0,limit)),used=new Set(usedIds);
   const q=el('input',{type:'search',placeholder:'Search photos by name','aria-label':'Search photo assets'}),filter=el('select',{'aria-label':'Photo asset type'},el('option',{value:'all'},'All images'),el('option',{value:'alpha'},'Transparent cutouts'),el('option',{value:'opaque'},'Photos'));
   const placement=capacity==null?null:el('select',{'aria-label':'Photo placement'},el('option',{value:'add'},'Add to current layers'),el('option',{value:'replace'},'Replace current layers'));
@@ -22,13 +22,17 @@
     if(busy||!selected.size||placement?.value==='add'&&selected.size>capacity)return;
     busy=true;sync();setWarning('');
     status.textContent='Preparing selected photos…';
-    try{await onChoose([...selected],placement?.value||'add')}
+    try{await onChoose([...selected],placement?.value||'add',()=>{busy=false;openModal(body,exit);render()})}
     catch(e){busy=false;setWarning(e.message||'Could not add images.');sync()}
   },'primary wide');
+  const editSelected=onEdit?btn('Edit / slice selected artwork',async()=>{
+    if(busy||!selected.size)return;busy=true;sync();setWarning('');
+    try{await onEdit([...selected],placement?.value||'add',()=>{busy=false;openModal(body,exit);render()})}catch(e){busy=false;setWarning(e.message);sync()}
+  },'wide'):null;
   function setWarning(v){warning.textContent=v;warning.classList.toggle('hidden',!v)}
   function sync(){
     const n=selected.size,over=placement?.value==='add'&&n>capacity;
-    apply.disabled=busy||!n||over;uploadBtn.disabled=busy||n>=limit;upload.disabled=uploadBtn.disabled;clearBtn.disabled=busy||!n;q.disabled=busy;filter.disabled=busy;if(placement)placement.disabled=busy;
+    apply.disabled=busy||!n||over;if(editSelected)editSelected.disabled=busy||!n;uploadBtn.disabled=busy||n>=limit;upload.disabled=uploadBtn.disabled;clearBtn.disabled=busy||!n;q.disabled=busy;filter.disabled=busy;if(placement)placement.disabled=busy;
     status.textContent=n+' selected · '+limit+' maximum'+(placement?' · '+capacity+' free layer slot'+(capacity===1?'':'s'):'')+(over?'. Deselect images or choose Replace.':'');
     for(const tile of tiles.querySelectorAll('button'))tile.disabled=busy;
   }
@@ -63,7 +67,7 @@
   };
   const body=el('div',{class:'sheet studio-sheet photo-asset-sheet'},head(title,exit),
     hint('Use photos already saved in Keepsake. Select '+(limit===1?'one photo':'one or more photos')+' in the order you want.'),upload,el('div',{class:'btn-row'},allowUpload?uploadBtn:null,clearBtn),
-    el('div',{class:'asset-filters'},q,filter),tiles,warning,placement?el('label',{class:'studio-field'},'Add or replace layers',placement):null,status,apply,
+    el('div',{class:'asset-filters'},q,filter),tiles,warning,placement?el('label',{class:'studio-field'},'Add or replace layers',placement):null,status,apply,editSelected,
     hint('Original photos stay in your library. Pop-up layers can be moved, cropped and resized separately.'));
   openModal(body,exit);render()
  }
@@ -163,8 +167,8 @@
   });
   const add=(l)=>{if(draft.length>=6){toast('Use up to 6 layers in one card.');return}draft.push(l);selected=draft.length-1;refresh()};
   const returnToDesigner=()=>{openModal(body);refresh()};
-  function importArtwork(layout=1,back=returnToDesigner,suggestions=null){
-    KS.studio.importer({openModal,close:back,toast,layout,suggestions,designer:true,capacity:6-draft.length,onImport:async({name,layers,meta,action})=>{
+  function importArtwork(layout='auto',back=returnToDesigner,suggestions=null,initialFiles=[],initialAction='add'){
+    KS.studio.importer({openModal,close:back,toast,layout,suggestions,initialFiles,initialAction,designer:true,capacity:6-draft.length,onImport:async({name,layers,meta,action})=>{
       if(action==='add'&&layers.length+draft.length>6)throw Error('You can use up to six layers.');
       for(const m of meta)await load(m.id)
       const first=action==='replace'?0:draft.length;
@@ -182,8 +186,27 @@
   const defaultLayer=()=>({x:.16,y:.50,size:.65,depth:.18});
   const choose=btn('Add artwork',()=>add({piece:piecePick.value,...defaultLayer()}),'small');
   const photoShape=id=>KS.photos.meta.get(id)?.alpha?'subject':'rectangle';
+  async function filesFor(ids){
+    const files=[];
+    for(const id of ids){const m=KS.photos.meta.get(id),r=await KS.db.get('photos',id);if(!m||!r)throw Error('A photo is missing.');files.push(new File([r.data],m.name||('Saved artwork '+(files.length+1)+(r.type==='image/png'?'.png':'.jpg')),{type:r.type}))}
+    return files
+  }
+  async function editSelectedPhotos(ids,action,back=returnToDesigner){const files=await filesFor(ids);importArtwork('auto',back,null,files,action)}
+  async function sliceLayer(l){
+    try{
+      const files=await filesFor([l.photoId]),index=draft.indexOf(l);
+      if(index<0)return;
+      KS.studio.importer({openModal,close:returnToDesigner,toast,designer:true,capacity:7-draft.length,initialFiles:files,replaceLayer:true,onImport:async({layers,meta})=>{
+        if(layers.length>7-draft.length)throw Error('Not enough free layers.');
+        for(const m of meta){await load(m.id);if(!imgs.has(m.id))throw Error('An image could not be loaded.')}
+        const arranged=layers.map((piece,i)=>({...piece,x:clamp(l.x+(i===0?0:(i%2?-.18:.18)),...P.placement.x),y:clamp(l.y+i*.12,...P.placement.y),size:layers.length===1?l.size:Math.max(.2,l.size*.85),depth:l.depth}));
+        draft.splice(index,1,...arranged);selected=index;lastMove=null;tex.clear();returnToDesigner()
+      }});
+    }catch(e){toast(e.message)}
+  }
   function choosePhotos(ids=[]){
-    KS.photoAssets.pick({openModal,close:returnToDesigner,toast,initialIds:ids,capacity:6-draft.length,usedIds:draft.map(l=>l.photoId).filter(Boolean),onChoose:async (picks,action)=>{
+    KS.photoAssets.pick({openModal,close:returnToDesigner,toast,initialIds:ids,capacity:6-draft.length,usedIds:draft.map(l=>l.photoId).filter(Boolean),onEdit:editSelectedPhotos,onChoose:async (picks,action,back)=>{
+      for(const id of picks){const c=await KS.photos.loadScaled(id,'none',600);if(c&&KS.slice.detect(c).length>1){await editSelectedPhotos(picks,action,back);return}}
       if(action==='add'&&draft.length+picks.length>6)throw Error('Only '+(6-draft.length)+' more layers fit.');
       // Read all images before editing the draft, so a missing photo cannot discard existing layers.
       for(const id of picks){await load(id);if(!imgs.has(id))throw Error('An image is missing. Deselect it and try again.')}
@@ -264,7 +287,7 @@
         shape.value=l.shape||'rectangle';photoControls.append(el('label',{class:'layer-range'},'Photo cut shape',shape),btn('Crop photo',()=>KS.crop.edit({id:l.photoId,openModal,close:returnToDesigner,toast,onApply:async cv=>{
           const meta=KS.photos.meta.get(l.photoId),m=await KS.photos.saveCanvas(cv,!!meta?.alpha,(meta?.name||'Pop-up photo')+' (cropped)');
           l.photoId=m.id;await load(m.id);tex.clear();returnToDesigner();toast('Cropped photo saved. Original kept.')
-        }}),'small'),el('div',{class:'btn-row'},btn('Remove photo background',()=>cutoutPhoto(l),'small'),btn('Replace photo',()=>replacePhoto(l),'small')))
+        }}),'small'),el('div',{class:'btn-row'},btn('Remove photo background',()=>cutoutPhoto(l),'small'),btn('Replace photo',()=>replacePhoto(l),'small')),btn('Edit / slice artwork',()=>sliceLayer(l),'small'))
       }
       if(draft[selected].piece==='drawn'){
         const l=draft[selected],color=el('input',{type:'color',value:l.color,'aria-label':'Drawn shape color',oninput:e=>{l.color=e.target.value;renderPreview()}});

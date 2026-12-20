@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 7.6 · Always distribute this project as `keepsake.zip`.
+Release 7.7 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -80,7 +80,7 @@ manifest.webmanifest  icons/   PWA install
 
 - Open **AI Prompt Studio** from the home screen, My stencils, or Pop-up designer. Pick an occasion, scene, art style, palette, colored art / black-and-white outlines / silhouettes, cutting difficulty, and one to six cutouts. Edit each subject and choose a contact sheet or individual images. Copy the generated text, download it as a TXT, or open your preferred image generator in a separate tab. The last prompt setup is remembered locally; download it to keep a separate copy. Keepsake does not call an AI API or generate the image itself.
 - **Free stencils** lists verified starting points for public-domain and openly licensed artwork, plus free personal crafting templates. Read each site's terms and the individual asset's license before redistribution. No third-party site content is bundled or fetched automatically.
-- **Import artwork or sheet** supports individual PNG, JPEG, WebP, SVG and browser-readable images. It cuts a sheet into equal cells (1, 2×1, 3×1, 2×2, 3×2 with five or six cutouts). Choose the layout you prompted for. Each subject must be fully inside its own cell. Optional gutter alignment can find clear separation near the expected lines; disable it for an exact grid. Preview, name and select the individual cutouts before saving. A background-removal option can remove a plain, edge-connected opaque background; it is not AI subject segmentation. Keep transparent backgrounds for best results.
+- **Import artwork or sheet** supports individual PNG, JPEG, WebP, SVG and browser-readable images. It automatically detects well-separated artwork on white or transparent sheets; manually choose the prompted layout if detection is uncertain. Optional gutter alignment locates clear separation near expected lines; disable it for an exact grid. Use Slice artwork for arbitrary rectangular regions. Preview, name and select the individual cutouts before saving. A background-removal option can remove a plain, edge-connected opaque background; it is not AI subject segmentation. Keep transparent backgrounds for best results.
 - Import from the home library to create a reusable stencil with individually editable layers, or import directly into the designer to add or replace layers (up to six total). Imported artwork is saved as local raster photos; the original stencil export and full backup include those photos. Printable outlines use the existing simplified subject boundary and separate folding mounts. Arbitrary PDF popup mechanisms and editable SVG paths are not imported by this tool.
 - The prompt builder, external link directory and importer are all static, local, and work without a paid service; visiting an external site or generating an image there requires internet and is subject to that service's terms/costs.
 
@@ -111,8 +111,8 @@ manifest.webmanifest  icons/   PWA install
 
 ## Release 7.4 — Multi-image artwork import
 
-- In **Designer → Import artwork / sheet**, select up to six image files at once, or use **Add images** to collect them in smaller batches. Each file is an independent cutout with its own preview, inclusion checkbox, name, crop and removal control.
-- A single file can still be split into a contact sheet. Multiple source images automatically use one cutout per file; contact sheets should be imported separately. The six-layer maximum remains in effect; **Add** respects the remaining layer slots and **Replace** uses the full six slots.
+- In **Designer → Import artwork / sheet**, select up to six image files at once, or use **Add images** to collect them in smaller batches. Each file may contain one or more independent cutouts with previews, inclusion checkboxes, names, and editable crop regions.
+- Multiple source sheets are detected independently. Choose the pieces you want to use; if more than six pieces are detected, deselect extras or import them in a separate design. The six-layer maximum remains in effect; **Add** respects the remaining layer slots and **Replace** uses the full six slots.
 - Background removal and artwork filters apply to the entire selection. Individual images are resized to a maximum of 1600 pixels on the long side when loaded as a multi-image batch, preserving 2400-pixel support for a single contact sheet. All processing remains local.
 - The same importer is available when creating a new editable stencil. Imported images stay embedded in existing editable card/stencil exports and backups.
 
@@ -129,3 +129,11 @@ manifest.webmanifest  icons/   PWA install
 - The artwork sheet importer also accepts saved library photos, so you can crop and filter them or remove plain backgrounds before making cutouts. The layer editor supports cropping, replacement, rectangular/oval/subject shapes and local plain-background removal that saves a separate PNG copy.
 - The designer keeps its 3D preview and Apply action visible while the settings area scrolls. Adjust width, position and mount depth directly beneath the live preview, use +/- for small changes, or drag the art in the scene. Reset view fits oversized pieces into the preview without changing their physical dimensions.
 - Photo pop-up layers use the existing six-layer limit and are included in editable designs, backups, animated GIFs and printable paper kits. Photo-bearing designs cannot use the text-only interactive share link.
+
+## Release 7.7 — Automatic sheet detection & artwork slicing
+
+- Import AI-generated contact sheets and preview individual detected cutouts without selecting a grid first. White or transparent gutters are required for reliable automatic detection. Manual layouts also support stacked 2/3-piece and 2×3 grids.
+- **Slice artwork** opens a numbered region editor: drag regions, resize from corners, select a region with numbered buttons, draw or delete regions, undo, and fine-tune positions using sliders. Use slices to return to the import preview. Each region has its own crop, name and inclusion checkbox.
+- Multiple sheets and individual photos can be imported together. The six-layer cap is enforced across all selected pieces, not the number of source files.
+- Selecting a recognizable contact sheet from **Photo art assets** opens the slice importer automatically. For undetected layouts, use **Edit / slice selected artwork** from the picker. For an existing photo layer, choose **Edit / slice artwork** to replace only that layer with selected slices, subject to available layer slots.
+- All cutting is local and non-destructive to the original download or existing saved photo. New selected pieces are stored as individual editable photo layers, with transparent subject outlines when background removal succeeds. Paper kits, stencils and portable card exports use those individual assets. Plain-white removal is conservative to reduce damage to pale illustration details; busy or adjoining artwork may need manual regions or an external background remover.

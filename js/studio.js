@@ -31,7 +31,7 @@
   const construction=difficulty==='easy'?'Keep large broad shapes and very few small protrusions; suitable for hand cutting with ordinary scissors.':difficulty==='deluxe'?'Allow sophisticated detail INSIDE the silhouette and a moderately intricate outside contour, but avoid fragile hair-thin bridges or isolated specks.':'Balance fine illustrative detail with a reasonably simple outer edge that can be cut with scissors.';
   const [cols,rows]=grid[n];
   const specification=subjects.map((s,i)=>`${n===1?'Subject':('Row '+(Math.floor(i/cols)+1)+', column '+(i%cols+1))}: ${s||'A complementary connected detail for the scene'}`).join('\n');
-  return `Create original printable flat artwork for a traditional paper pop-up greeting card. Occasion: ${occasion}. Scene: ${scene||'an original coordinated scene'}.\n\nOUTPUT: ${n===1?'One individual cutout on its own image.':`One contact sheet, with ${cols} equal-width columns and ${rows} equal-height rows in a strictly aligned grid. Exactly ${n} separate illustrations; read left to right, top to bottom. Each illustration must fit completely within its own grid cell.${n===5?' Leave row 2, column 3 completely blank.':''}`} ${n===1?'Center the entire illustration.':'Use generous clear space between cells; no printed grid lines.'}\n\n${specification}\n\n${medium}\n${construction}\n\nEach cutout must be a flat FRONT-FACING orthographic illustration, completely visible, with a single connected, easy-to-cut silhouette and a broad, fairly level lower edge for attaching to a separate folding paper mount. Preserve the whole shape. Leave at least 8% clear margin around every cutout. Use genuine transparent background (alpha channel, preferably PNG), or a solid plain white background if transparency is unavailable. No checkerboard graphic, no cast shadow outside the silhouette, no overlap between pieces, no text, labels, numbers, logos, watermarks, card mockup, perspective photo, cut-line guesses or printed glue tabs. High resolution, crisp edges. Keep all pieces visually coordinated. These are decorative standees, not an engineered fold mechanism; Keepsake will provide the mounts and cutting boundary.\n${notes?'\nAdditional preferences: '+notes+'\n':''}`.trim();
+  return `Create original printable flat artwork for a traditional paper pop-up greeting card. Occasion: ${occasion}. Scene: ${scene||'an original coordinated scene'}.\n\nOUTPUT: ${n===1?'One individual cutout on its own image.':`One contact sheet, with ${cols} equal-width columns and ${rows} equal-height rows in a strictly aligned grid. Exactly ${n} separate illustrations; read left to right, top to bottom. Each illustration must fit completely within its own grid cell.${n===5?' Leave row 2, column 3 completely blank.':''}`} ${n===1?'Center the entire illustration.':'Use generous clear space between cells; no printed grid lines.'}\n\n${specification}\n\n${medium}\n${construction}\n\nEach cutout must be a flat FRONT-FACING orthographic illustration, completely visible, with a single connected, easy-to-cut silhouette and a broad, fairly level lower edge for attaching to a separate folding paper mount. Preserve the whole shape. Leave at least 8% clear margin INSIDE EACH GRID CELL around every cutout, especially along every shared horizontal and vertical cell boundary. All gutters must be completely blank from edge to edge. Use genuine transparent background (alpha channel, preferably PNG), or a solid plain white background if transparency is unavailable. No checkerboard graphic, no cast shadow outside the silhouette, no overlap between pieces, no text, labels, numbers, logos, watermarks, card mockup, perspective photo, cut-line guesses or printed glue tabs. High resolution, crisp edges. Keep all pieces visually coordinated. These are decorative standees, not an engineered fold mechanism; Keepsake will provide the mounts and cutting boundary.\n${notes?'\nAdditional preferences: '+notes+'\n':''}`.trim();
  }
  function readSaved(){try{const d=JSON.parse(localStorage.getItem('keepsake-prompt-studio')||'null');return d&&themes[d.occasion]?d:null}catch{return null}}
  function prompt({openModal,close,toast,importAction}){
@@ -170,18 +170,20 @@
   }
   return {xs:cuts(xx,cols,src.width),ys:cuts(yy,rows,src.height)}
  }
- function splitSheet(src,n,remove,tolerance=38,lines=gridLines(src,n,true)){
-  const [cols,rows]=grid[n]||grid[1],out=[];
-  for(let i=0;i<n;i++){
-   const col=i%cols,row=Math.floor(i/cols),x=lines.xs[col],y=lines.ys[row],w=lines.xs[col+1]-x,h=lines.ys[row+1]-y;
-   if(w<1||h<1)throw Error('This image is too small for the chosen grid.');
+ function splitRegions(src,regions,remove,tolerance=38){
+  return regions.map((r,i)=>{
+   const x=Math.max(0,Math.round(r.x)),y=Math.max(0,Math.round(r.y)),w=Math.min(src.width-x,Math.max(1,Math.round(r.w))),h=Math.min(src.height-y,Math.max(1,Math.round(r.h)));
+   if(w<1||h<1)throw Error('This region is too small.');
    let c=canvas(w,h);c.getContext('2d').drawImage(src,x,y,w,h,0,0,w,h);
    let a=alphaStats(c);
-   if(remove&&!a.alpha){c=KS.removeBackground(c,tolerance,false);a=alphaStats(c)}
+   if(remove&&!a.alpha){c=KS.removeBackground(c,tolerance,false,true);a=alphaStats(c)}
    if(a.alpha&&!a.empty)c=KS.trimAlpha(c);
-   out.push({canvas:c,alpha:a.alpha,empty:a.empty,index:i})
-  }
-  return out
+   return {canvas:c,alpha:a.alpha,empty:a.empty,index:i,region:{x,y,w,h}}
+  })
+ }
+ function splitSheet(src,n,remove,tolerance=38,lines=gridLines(src,n,true)){
+  const [cols]=grid[n]||grid[1];
+  return splitRegions(src,Array.from({length:n},(_,i)=>{const col=i%cols,row=Math.floor(i/cols);return {x:lines.xs[col],y:lines.ys[row],w:lines.xs[col+1]-lines.xs[col],h:lines.ys[row+1]-lines.ys[row]}}),remove,tolerance)
  }
  const artFilters=[['original','Original artwork'],['vivid','Vivid color'],['warm','Warm color'],['cool','Cool color'],['gray','Grayscale'],['sepia','Vintage sepia'],['contrast','High-contrast black & white'],['silhouette','Black silhouette'],['solid','Single-color silhouette'],['outline','Cutting outline']];
  function filterCutout(piece,kind='original',strength=100,ink='#006676'){
@@ -224,8 +226,8 @@
   records.forEach(r=>KS.photos.meta.set(r.meta.id,r.meta));
   return {layers:newLayers(records),meta:records.map(r=>r.meta)}
  }
- function importer({openModal,close,toast,layout=1,onImport,designer=false,capacity=6,suggestions=null}){
-  const picker=el('input',{type:'file',multiple:true,accept:'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/*',hidden:true,'aria-label':'Choose artwork image'}),fileLabel=el('p',{class:'hint','aria-live':'polite'},'No images selected'),notice=el('p',{class:'hint import-notice hidden',role:'status'}),count=select(counts,String(grid[layout]?layout:1),'Sheet grid'),remove=el('input',{type:'checkbox',checked:true}),auto=el('input',{type:'checkbox',checked:true}),tol=el('input',{type:'range',min:12,max:86,value:38,'aria-label':'Background removal strength'}),name=el('input',{type:'text',maxlength:100,placeholder:'Stencil or artwork set name','aria-label':'Artwork set name',value:'My new stencil'}),status=el('p',{class:'hint','aria-live':'polite'}),thumbs=el('div',{class:'sheet-cutouts'}),overview=el('div',{class:'import-overview hidden'}),mode=select([['add','Add to current layers'],['replace','Replace current layers']],'add','Import placement'),go=btn(designer?'Import selected layers':'Create editable stencil',save,'primary wide');
+ function importer({openModal,close,toast,layout='auto',onImport,designer=false,capacity=6,suggestions=null,initialFiles=[],replaceLayer=false,initialAction='add'}){
+  const picker=el('input',{type:'file',multiple:true,accept:'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/*',hidden:true,'aria-label':'Choose artwork image'}),fileLabel=el('p',{class:'hint','aria-live':'polite'},'No images selected'),notice=el('p',{class:'hint import-notice hidden',role:'status'}),count=select([['auto','Auto-detect pieces'],...counts,['v2','2 cutouts · stacked'],['v3','3 cutouts · stacked'],['v6','6 cutouts · 2 × 3']],String(grid[layout]&&Number(layout)>1?layout:'auto'),'Sheet grid'),remove=el('input',{type:'checkbox',checked:true}),auto=el('input',{type:'checkbox',checked:true}),tol=el('input',{type:'range',min:12,max:86,value:38,'aria-label':'Background removal strength'}),name=el('input',{type:'text',maxlength:100,placeholder:'Stencil or artwork set name','aria-label':'Artwork set name',value:'My new stencil'}),status=el('p',{class:'hint','aria-live':'polite'}),thumbs=el('div',{class:'sheet-cutouts'}),overview=el('div',{class:'import-overview hidden'}),mode=select([['add','Add to current layers'],['replace','Replace current layers']],initialAction,'Import placement'),go=btn(designer?'Import selected layers':'Create editable stencil',save,'primary wide');
   const effect=select(artFilters,'original','Artwork filter'),strength=el('input',{type:'range',min:0,max:100,value:100,'aria-label':'Filter strength'}),ink=el('input',{type:'color',value:'#006676','aria-label':'Silhouette color'}),filterNote=el('p',{class:'hint','aria-live':'polite'}),strengthField=field('Filter strength',strength),inkField=field('Silhouette color',ink),filterBox=el('div',{class:'art-filter-box hidden'},el('h4',null,'Artwork filters'),el('div',{class:'source-filter-grid'},field('Effect',effect),inkField),strengthField,filterNote,btn('Reset artwork filter',()=>{effect.value='original';strength.value=100;renderFilters()},'small'));
   let sources=[],pieces=[],choices=[],busy=false,nextId=0,buildError='';
   const fileBase=f=>f.replace(/\.[^.]+$/,'').trim();
@@ -240,19 +242,38 @@
   },'wide');
   function cropSource(source,title){
    if(!source||busy)return;
-   KS.crop.edit({source:source.canvas,openModal,close:()=>openModal(body),toast,title,onApply:async cropped=>{source.canvas=cropped;source.cropped=true;openModal(body);build()}})
+   KS.crop.edit({source:source.canvas,openModal,close:()=>openModal(body),toast,title,onApply:async cropped=>{source.canvas=cropped;source.cropped=true;source.regions=null;source.detected=null;source.edits={};openModal(body);build()}})
   }
-  const cropBtn=btn('Crop source image',()=>cropSource(sources[0],'Crop source image'),'small');
+  function resolved(source){
+   if(source.regions)return source.regions;
+   const key=source.layout||'auto';
+   if(key==='auto'){if(!source.detected)source.detected=KS.slice.detect(source.canvas);return source.detected}
+   return KS.slice.gridRegions(source.canvas,key,auto.checked)
+  }
+  function sliceSource(source){
+   if(!source||busy)return;
+   KS.slice.edit({source:source.canvas,regions:resolved(source),openModal,close:()=>openModal(body),title:'Slice artwork',onApply:async regions=>{const prior=resolved(source);if(JSON.stringify(prior)!==JSON.stringify(regions))source.edits={};source.regions=regions;openModal(body);build()}})
+  }
+  function cropPiece(p){
+   if(busy)return;
+   const r=p.region,edited=p.source.edits?.[p.localIndex],raw=edited||canvas(r.w,r.h);if(!edited)raw.getContext('2d').drawImage(p.source.canvas,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+   // The crop editor can rotate; keep edited cutout as an independent local canvas.
+   KS.crop.edit({source:raw,openModal,close:()=>openModal(body),toast,title:'Crop cutout '+(p.index+1),onApply:async cropped=>{
+    p.source.edits=p.source.edits||{};p.source.edits[p.localIndex]=cropped;openModal(body);build()
+   }})
+  }
+  const sliceBtn=btn('Slice artwork',()=>sliceSource(sources[0]),'small primary');
+  const cropBtn=btn('Crop source image' ,()=>cropSource(sources[0],'Crop source image'),'small');
   function setNotice(msg){notice.textContent=msg;notice.classList.toggle('hidden',!msg)}
   function sourceInfo(s){return s.name+' · '+s.canvas.width+' × '+s.canvas.height+' px'+(s.cropped?' (cropped)':'')}
   function removeSource(id){if(busy)return;sources=sources.filter(s=>s.id!==id);setNotice('');build()}
   function updateSources(){
    const multi=sources.length>1;
-   fileLabel.textContent=multi?sources.length+' images selected · one cutout per image':sources.length?sourceInfo(sources[0]):'No images selected';
+   fileLabel.textContent=multi?sources.length+' images selected · '+pieces.length+' cutouts':sources.length?sourceInfo(sources[0])+(pieces.length>1?' · '+pieces.length+(sources[0].regions?' custom slices':' pieces detected or selected'):''):'No images selected';
    chooseBtn.textContent=sources.length?'Add images':'Choose images';
    chooseBtn.disabled=busy||sources.length>=6;picker.disabled=chooseBtn.disabled;libraryBtn.disabled=chooseBtn.disabled;
    clearBtn.disabled=busy;clearBtn.classList.toggle('hidden',!sources.length);
-   cropBtn.classList.toggle('hidden',multi||!sources.length);cropBtn.disabled=busy||!sources.length;
+   cropBtn.classList.toggle('hidden',multi||!sources.length);cropBtn.disabled=busy||!sources.length;sliceBtn.classList.toggle('hidden',multi||!sources.length);sliceBtn.disabled=busy||!sources.length;
    layoutField.classList.toggle('hidden',multi);autoLabel.classList.toggle('hidden',multi);
    count.disabled=busy||multi;auto.disabled=busy||multi;
    for(const c of [name,remove,tol,mode,effect,strength,ink])c.disabled=busy;
@@ -274,34 +295,36 @@
   function setStatus(){
    const selected=choices.filter(c=>c.check.checked&&!c.p.empty).length;
    let msg=selected+' of '+pieces.length+' cutouts selected.';
-   if(designer&&mode.value==='add'&&selected>capacity)msg+=' Only '+capacity+' more fit. Deselect pieces or choose Replace.';
+   if(selected>6)msg+=' Choose up to 6 cutouts to save.';else if(designer&&(replaceLayer||mode.value==='add')&&selected>capacity)msg+=' Only '+capacity+' more fit. Deselect pieces'+(replaceLayer?'.':' or choose Replace.');
    status.textContent=buildError|| (sources.length?msg:'Choose one or more artwork images to begin.');
-   go.disabled=busy||!!buildError||!selected||(designer&&mode.value==='add'&&selected>capacity);
+   go.disabled=busy||!!buildError||!selected||selected>6||(designer&&(replaceLayer||mode.value==='add')&&selected>capacity);
    updateSources()
   }
   function build(){
-   const multi=sources.length>1,n=multi?1:Number(count.value);
+   const multi=sources.length>1;
    const prior=new Map(choices.map(c=>[c.p.key,{checked:c.check.checked,name:c.name.value}]));
    buildError='';pieces=[];choices=[];thumbs.replaceChildren();overview.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden');
    if(!sources.length){setStatus();return}
    try{
     for(const source of sources){
-     const src=source.canvas,lines=gridLines(src,n,auto.checked);
-     for(const p of splitSheet(src,n,remove.checked,Number(tol.value),lines)){
-      pieces.push({...p,source,key:source.id+':'+n+':'+p.index,index:pieces.length});
+     const src=source.canvas,regions=resolved(source);
+     const split=splitRegions(src,regions,remove.checked,Number(tol.value));
+     for(const p of split){
+      const localIndex=p.index,edited=source.edits?.[localIndex];
+      if(edited){const r=splitRegions(edited,KS.slice.gridRegions(edited,'1',false),remove.checked,Number(tol.value))[0];Object.assign(p,{canvas:r.canvas,alpha:r.alpha,empty:r.empty})}
+      pieces.push({...p,source,localIndex,key:source.id+':'+regions.length+':'+localIndex,index:pieces.length});
      }
      if(!multi){
-      const [cols,rows]=grid[n],cw=Math.min(480,src.width),ch=Math.max(1,Math.round(src.height*cw/src.width)),cv=canvas(cw,ch),ct=cv.getContext('2d');ct.drawImage(src,0,0,cw,ch);ct.strokeStyle='#216f7b';ct.lineWidth=2;ct.setLineDash([5,4]);
-      for(let i=1;i<cols;i++){ct.beginPath();ct.moveTo(cw*lines.xs[i]/src.width,0);ct.lineTo(cw*lines.xs[i]/src.width,ch);ct.stroke()}for(let i=1;i<rows;i++){ct.beginPath();ct.moveTo(0,ch*lines.ys[i]/src.height);ct.lineTo(cw,ch*lines.ys[i]/src.height);ct.stroke()}
-      overview.append(cv);overview.classList.remove('hidden');
+      const cw=Math.min(480,src.width),ch=Math.max(1,Math.round(src.height*cw/src.width)),cv=canvas(cw,ch);
+      overview.append(cv);overview.classList.remove('hidden');KS.slice.drawRegions(cv,src,regions)
      }
     }
     for(const p of pieces){
-     const i=p.index+1,old=prior.get(p.key),suggested=multi?(fileBase(p.source.name)||('Cutout '+i)):(suggestions?.layers?.[p.index]||('Cutout '+i));
+     const i=p.index+1,old=prior.get(p.key),sourceCount=resolved(p.source).length,suggested=multi?(fileBase(p.source.name)||('Cutout '+i))+(sourceCount>1?' – Piece '+(p.localIndex+1):''):(suggestions?.layers?.[p.index]||('Cutout '+i));
      const check=el('input',{type:'checkbox','aria-label':'Include cutout '+i,checked:!p.empty&&(old?.checked??true),disabled:p.empty,'data-empty':String(p.empty)}),nm=el('input',{type:'text',maxlength:90,'aria-label':'Cutout '+i+' name',value:old?old.name:suggested.slice(0,90)}),fig=canvas(260,190);
-     const crop=btn('Crop',()=>cropSource(p.source,'Crop image '+i),'small'),discard=btn('Remove',()=>removeSource(p.source.id),'small');crop.setAttribute('aria-label','Crop image '+i);discard.setAttribute('aria-label','Remove image '+i);
+     const crop=btn('Crop',()=>sourceCount===1&&multi?cropSource(p.source,'Crop image '+i):cropPiece(p),'small'),discard=btn('Remove image',()=>removeSource(p.source.id),'small'),slice=btn('Slice',()=>sliceSource(p.source),'small');crop.setAttribute('aria-label',sourceCount===1&&multi?'Crop image '+i:'Crop cutout '+i);discard.setAttribute('aria-label','Remove image '+i);slice.setAttribute('aria-label','Slice image '+i);
      check.onchange=setStatus;choices.push({p,check,name:nm,fig,filtered:p});
-     thumbs.append(el('div',{class:'cutout-tile'},fig,multi?el('p',{class:'source-file-name',title:sourceInfo(p.source)},sourceInfo(p.source)):null,el('label',{class:'cutout-check'},check,p.empty?'Empty '+(multi?'image':'cell'):'Include '+i),nm,multi?el('div',{class:'cutout-actions'},crop,discard):null));
+     thumbs.append(el('div',{class:'cutout-tile'},fig,multi?el('p',{class:'source-file-name',title:sourceInfo(p.source)},sourceInfo(p.source)):null,el('label',{class:'cutout-check'},check,p.empty?'Empty '+(multi?'image':'cell'):'Include '+i),nm,el('div',{class:'cutout-actions'},crop,multi&&p.localIndex===0?slice:null,multi&&p.localIndex===0?discard:null)));
     }
     filterBox.classList.remove('hidden');renderFilters()
    }catch(e){buildError=e.message;pieces=[];choices=[];thumbs.replaceChildren();overview.classList.add('hidden');filterBox.classList.add('hidden')}
@@ -309,39 +332,36 @@
   }
   async function loadFiles(files){
    if(!files.length||busy)return;
-   const room=6-sources.length,batch=files.slice(0,room),wasEmpty=!sources.length,oldCount=Number(count.value),warnings=[];
+   const room=6-sources.length,batch=files.slice(0,room),wasEmpty=!sources.length,warnings=[];
    if(files.length>room)warnings.push((files.length-room)+' extra image'+(files.length-room===1?' was':'s were')+' not added (6 images maximum).');
    busy=true;setNotice('');setStatus();
    try{
     for(let i=0;i<batch.length;i++){
      status.textContent='Preparing image '+(i+1)+' of '+batch.length+'…';
-     try{const c=await decode(batch[i],sources.length||batch.length>1?1600:2400);sources.push({id:++nextId,name:batch[i].name,canvas:c,cropped:false})}
+     try{const c=await decode(batch[i],sources.length||batch.length>1?1600:2400);sources.push({id:++nextId,name:batch[i].name,canvas:c,cropped:false,layout:wasEmpty&&batch.length===1?count.value:'auto'})}
      catch(e){warnings.push(batch[i].name+': '+e.message)}
     }
-    if(sources.length>1){
-     count.value='1';
-     if(oldCount>1)warnings.push('Multiple images use one cutout per file. To split a contact sheet, import it on its own.');
-    }
+    if(sources.length===1)count.value=sources[0].layout||'auto';
     if(wasEmpty&&sources.length&&name.value==='My new stencil')name.value=(suggestions?.name||(sources.length>1?'My artwork collection':fileBase(sources[0].name))||'New stencil').slice(0,100);
     setNotice(warnings.join(' '));
    }finally{busy=false;picker.value='';build()}
   }
   picker.onchange=()=>loadFiles(Array.from(picker.files||[]));
-  count.onchange=build;remove.onchange=build;auto.onchange=build;tol.onchange=build;mode.onchange=setStatus;
+  count.onchange=()=>{if(sources.length===1){sources[0].layout=count.value;sources[0].regions=null;sources[0].edits={}}build()};remove.onchange=build;auto.onchange=build;tol.onchange=build;mode.onchange=setStatus;
   async function save(){
    if(busy||buildError)return;const chosen=choices.filter(c=>c.check.checked&&!c.p.empty);if(!chosen.length)return;const title=name.value.trim();
-   if(!title){name.focus();toast('Enter a name for the artwork.');return}if(designer&&mode.value==='add'&&chosen.length>capacity){setStatus();return}
-   const action=designer?mode.value:'replace';busy=true;setStatus();status.textContent='Saving cutouts locally…';
+   if(!title){name.focus();toast('Enter a name for the artwork.');return}if(chosen.length>6||designer&&(replaceLayer||mode.value==='add')&&chosen.length>capacity){setStatus();return}
+   const action=designer&&!replaceLayer?mode.value:'replace';busy=true;setStatus();status.textContent='Saving cutouts locally…';
    try{
     const r=await persistPieces(chosen.map(x=>x.filtered||x.p),chosen.map((x,i)=>title+' – '+(x.name.value.trim()||('Cutout '+(i+1)))));
     await onImport({name:title,layers:r.layers,meta:r.meta,action});toast('Imported '+r.layers.length+' editable cutout'+(r.layers.length===1?'':'s'))
    }catch(e){busy=false;setStatus();setNotice(e.message)}
   }
-  const body=sheet('Import artwork or sheet',close,hint('Choose up to 6 images at once or add them in batches. Each image becomes its own movable pop-up layer. To split one contact sheet instead, choose a single image and set the sheet layout. Transparent PNGs work best.'),
-    picker,chooseBtn,libraryBtn,fileLabel,notice,el('div',{class:'import-source-actions'},cropBtn,clearBtn),el('div',{class:'studio-form'},layoutField,field('Artwork set name',name)),overview,
+  const body=sheet('Import artwork or sheet',close,hint('Choose photos or AI artwork. Clear sheet gaps are detected automatically. Use Slice artwork to adjust the regions or draw your own. Every selected piece becomes a separate movable layer.'),
+    picker,chooseBtn,libraryBtn,fileLabel,notice,el('div',{class:'import-source-actions'},sliceBtn,cropBtn,clearBtn),el('div',{class:'studio-form'},layoutField,field('Artwork set name',name)),overview,
     el('div',{class:'import-options'},autoLabel,el('label',null,remove,' Remove plain background if opaque'),field('Removal strength',tol)),hint('Background removal works best with plain white or solid backgrounds. Review the previews; printed pieces use a simplified cut boundary.'),
-    filterBox,thumbs,designer?field('Add or replace layers',mode):null,designer?hint(capacity+' of 6 layer slots available. Replace uses all 6 slots.'):hint('Up to 6 layers per stencil.'),status,go,hint('These cutouts and their images are saved on this device. Use your existing editable stencil export or backup to share them. They are decorative cutouts, not a verified folding mechanism.'));
-  openModal(body);setStatus()
+    filterBox,thumbs,designer&&!replaceLayer?field('Add or replace layers',mode):null,designer?hint(replaceLayer?'Replace the selected layer with up to '+capacity+' slices. Other layers stay unchanged.':capacity+' of 6 layer slots available. Replace uses all 6 slots.'):hint('Up to 6 layers per stencil.'),status,go,hint('These cutouts and their images are saved on this device. Use your existing editable stencil export or backup to share them. They are decorative cutouts, not a verified folding mechanism.'));
+  openModal(body);setStatus();if(initialFiles.length)loadFiles(initialFiles)
  }
- KS.studio={prompt,resources,importer,makePrompt,splitSheet,persistPieces,grid,gridLines,filterCutout,sourceURL,sources};
+ KS.studio={prompt,resources,importer,makePrompt,splitSheet,splitRegions,persistPieces,grid,gridLines,filterCutout,sourceURL,sources};
 })();

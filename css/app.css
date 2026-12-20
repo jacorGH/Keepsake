@@ -492,3 +492,19 @@ input[type=url], input[type=search] { width: 100%; border: 1.5px solid var(--lin
 .designer-footer{flex:none;padding-top:7px;border-top:1px solid var(--line);background:var(--card)}
 .designer-footer .btn{min-height:43px}
 @media(max-height:650px){.placement-sheet .designer-pin .designer-preview canvas{height:clamp(105px,24dvh,160px)}.designer-preview-tools .placement-hint{display:none}.designer-pin>.sheet-head h3{font-size:17px}}
+
+/* Touch-friendly contact-sheet slicing */
+.slice-sheet{max-width:600px}
+.slice-stage{display:grid;place-items:center;background-color:#f6f7f4;background-image:conic-gradient(#e3e8e4 25%,transparent 0 50%,#e3e8e4 0 75%,transparent 0);background-size:16px 16px;border-radius:12px;padding:8px;overflow:hidden}
+.slice-canvas{display:block;height:auto;max-height:350px;max-width:100%;touch-action:none;user-select:none;cursor:crosshair}
+.slice-toolbar,.slice-region-tools,.slice-region-list{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.slice-toolbar select{flex:1;min-width:130px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:10px;font-size:16px}
+.slice-region-tools .btn,.slice-region-list .btn{min-height:40px}
+.slice-selection{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:9px}
+.slice-mini{width:100%;height:auto;background:#f7f7f4;border-radius:6px}
+.slice-sliders{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px}
+.slice-sliders .studio-field{min-width:0;font-size:12px}
+.slice-sliders input{margin:2px 0 0}
+.cutout-actions{display:flex;flex-wrap:wrap;gap:4px}
+.cutout-actions .btn{font-size:12px;padding:6px 8px;min-height:34px}
+.slice-footer{position:sticky;bottom:-14px;background:var(--card);padding:9px 0 7px;border-top:1px solid var(--line);z-index:2}

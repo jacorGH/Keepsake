@@ -104,7 +104,7 @@
   // Remove a plain/gradient background that touches the edges of the picture.
   // tol: how different from the background a pixel may be and still count as background.
   // enclosed: also clear background-colored holes that don't touch the edge (e.g. between an arm and a body).
-  KS.removeBackground = function (src, tol, enclosed) {
+  KS.removeBackground = function (src, tol, enclosed, strict = false) {
     const w = src.width, h = src.height;
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -128,7 +128,7 @@
       if (d[i + 3] < 24) return true;
       const db = dB(i);
       if (db < T) return true;
-      return parent >= 0 && db < Tg && dP(i, parent * 4) < Tl; // follow soft gradients / shadows
+      return !strict && parent >= 0 && db < Tg && dP(i, parent * 4) < Tl; // follow soft gradients / shadows
     };
     const seed = (p) => { if (!mask[p] && isBg(p, -1)) { mask[p] = 1; q[qt++] = p; } };
     for (let i = 0; i < w; i++) { seed(i); seed((h - 1) * w + i); }
