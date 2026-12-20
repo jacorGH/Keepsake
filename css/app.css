@@ -508,3 +508,25 @@ input[type=url], input[type=search] { width: 100%; border: 1.5px solid var(--lin
 .cutout-actions{display:flex;flex-wrap:wrap;gap:4px}
 .cutout-actions .btn{font-size:12px;padding:6px 8px;min-height:34px}
 .slice-footer{position:sticky;bottom:-14px;background:var(--card);padding:9px 0 7px;border-top:1px solid var(--line);z-index:2}
+.border-links{border:1px solid var(--line);border-radius:12px;padding:12px;margin:9px 0}.border-links summary{font-weight:650;cursor:pointer;color:var(--accent)}.border-links a{display:block;color:var(--accent);padding:10px 0;border-top:1px solid var(--line)}
+
+/* Print handoff guidance and PDF fallback. */
+.print-sheet .print-path { margin: 6px 1px 3px; line-height: 1.45; }
+.print-sheet #prepStatus a { color: var(--accent); text-decoration: underline; font-weight: 600; }
+@media print {
+  html, body { width: auto !important; min-height: 0 !important; overflow: visible !important; }
+  #print-root { width: auto; height: auto; }
+  #print-root img { max-width: none !important; max-height: none !important; break-inside: avoid; page-break-inside: avoid; }
+}
+
+/* Stencil pack batching and durable named artwork. */
+.import-batches{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px;margin:13px 0;display:grid;gap:8px}
+.import-batches.hidden{display:none}
+.import-batches h4,.import-batches p{margin:0}
+.batch-select-actions{display:flex;flex-wrap:wrap;gap:6px}
+.batch-select-actions .btn{min-height:40px;flex:1 1 auto}
+.batch-asset-tools{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.pack-note{font-weight:600;color:var(--teal,#006676);overflow-wrap:anywhere}
+.cutout-save-state{font-size:12px;color:var(--muted,#526b6b);overflow-wrap:anywhere}
+.cutout-save-state.saved{color:var(--teal,#006676);font-weight:650}
+#openFiles{grid-column:1/-1}

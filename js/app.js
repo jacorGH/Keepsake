@@ -818,7 +818,16 @@
     let panel=curSurf().key==='inside'?'inside-left':curSurf().key;
     const draft=JSON.parse(JSON.stringify(S.project.settings.cardDecor||{}));
     const preview=h('canvas',{class:'card-style-preview'}),tabs=h('div',{class:'chips style-tabs'}),controls=h('div',{class:'decor-controls'});
+    const borders={...S.project.content};
     const presets={
+      'Christmas garland':{frame:'pine',color:'#245a43',accent:'#bd3036',bg:'#fffbef'},
+      'Peppermint':{frame:'candy',color:'#b92c39',accent:'#277459'},
+      'Birthday blooms':{frame:'flower',color:'#ce5363',accent:'#f5ba43'},
+      'Gilded Deco':{frame:'deco',color:'#cca65d',accent:'#ffe3a8',bg:'#163147'},
+      'Love letters':{frame:'lace',motif:'hearts',color:'#a42e46',accent:'#c78561'},
+      'Garden wedding':{frame:'vine',color:'#35694e',accent:'#8caa77'},
+      'Air mail':{frame:'post',color:'#bb443b',accent:'#285382'},
+      'Night sky':{frame:'spark',color:'#d9ad5d',accent:'#fff2c0',bg:'#142f46'},
       'Classic stars':{frame:'double',motif:'stars',placement:'corners',color:'#b68b43',accent:'#287263',scale:3.6},
       'Midnight sparkle':{frame:'single',motif:'stars',placement:'scatter',color:'#e8bc66',accent:'#f6dda1',scale:3,bg:'#17344a'},
       'Winter wonder':{frame:'double',motif:'snowflakes',placement:'edges',color:'#346879',accent:'#9dc4d3',scale:3.3},
@@ -830,7 +839,7 @@
     const surfaceKey=()=>panel.startsWith('inside-')?'inside':panel;
     const current=()=>({...KS.decorDefault,...draft[panel]});
     function repaint(){
-      const b=KS.build({...S.project,settings:{...S.project.settings,cardDecor:draft}}),sf=b.byKey[surfaceKey()];
+      const b=KS.build({...S.project,content:borders,settings:{...S.project.settings,cardDecor:draft}}),sf=b.byKey[surfaceKey()];
       if(sf)surfacePreview(preview,sf,KS.decorPanelBounds(sf,panel));
     }
     function change(k,v){draft[panel]={...current(),[k]:v};repaint()}
@@ -842,17 +851,32 @@
       const range=(label,key,min,max,step)=>{const val=h('span',{class:'val'},String(d[key])),r=h('input',{type:'range','aria-label':label,min,max,step,value:d[key],oninput:e=>{val.textContent=e.target.value;change(key,+e.target.value)}});return h('label',{class:'studio-field'},h('span',null,label,val),r)};
       const preset=h('select',{'aria-label':'Decoration preset',onchange:e=>{if(e.target.value){draft[panel]={...KS.decorDefault,...presets[e.target.value]};refresh()}}},h('option',{value:''},'Choose a preset…'),Object.keys(presets).map(k=>h('option',{value:k},k)));
       const bg=h('input',{type:'checkbox','aria-label':'Custom panel background',checked:!!d.bg,onchange:e=>{change('bg',e.target.checked?KS.THEMES[S.project.settings.theme].panel:null);refresh()}});
-      controls.replaceChildren(field('Quick style',preset),h('div',{class:'source-filter-grid'},sel('Border style',KS.decorFrames,'frame'),sel('Accent design',KS.decorMotifs,'motif')),sel('Accent placement',KS.decorPlacements,'placement'),
+      const role='border-'+panel;
+      const upload=h('input',{type:'file',accept:'image/png,image/svg+xml,image/webp,image/jpeg',hidden:true,'aria-label':'Choose border file',onchange:async e=>{
+        const f=e.target.files[0];if(!f)return;
+        try{
+          const cv=await KS.studio.decode(f,2200),ctx=cv.getContext('2d'),data=ctx.getImageData(0,0,cv.width,cv.height),px=data.data;
+          if(white.checked){for(let i=0;i<px.length;i+=4)if(Math.min(px[i],px[i+1],px[i+2])>=245)px[i+3]=0;ctx.putImageData(data,0,0)}
+          const meta=await KS.photos.saveCanvas(cv,true,f.name);borders[role]={photo:newPhoto(meta.id)};draft[panel]??={...KS.decorDefault};refresh()
+        }catch(err){toast(err.message)}
+      }});
+      const white=h('input',{type:'checkbox',checked:true});
+      const resources=h('details',{class:'border-links'},h('summary',null,'Free border artwork'),h('p',{class:'hint'},'Download a frame, then choose Import border. Check the license on each page.'),
+        ...[['Openclipart · Floral oval','https://openclipart.org/detail/192054/floral-decorative-frame-border-by-ohsoniftyvintagegraphics-192054'],['Openclipart · Flower banner','https://openclipart.org/detail/319053/flower-banner-border'],['Vintage ornament','https://publicdomainvectors.org/en/free-clipart/Vintage-symmetric-border/80278.html'],['Geometric frame','https://publicdomainvectors.org/en/free-clipart/Vector-image-of-symmetrical-shapes-decorative-border/30466.html'],['Wood frame','https://publicdomainvectors.org/en/free-clipart/Wooden-frame-vector/37328.html'],['Interlocking frames','https://publicdomainvectors.org/en/free-clipart/Interlocking-decorative-frames/70814.html'],['Browse more on Openclipart','https://openclipart.org/search/?query=border']].map(([label,href])=>h('a',{href,target:'_blank',rel:'noopener noreferrer'},label+' ↗')));
+      controls.replaceChildren(field('Quick style',preset),resources,upload,
+        h('div',{class:'btn-row'},btn('Import border',()=>upload.click(),'small'),borders[role]?.photo?btn('Remove image border',()=>{delete borders[role];refresh()},'small danger'):null),
+        h('label',{class:'template-option'},white,'Clear near-white pixels on import'),
+        h('p',{class:'hint'},'PNG, SVG, JPEG or WebP. Frames stretch to fit the panel. Turn off clearing to keep white details.' ),h('div',{class:'source-filter-grid'},sel('Border style',KS.decorFrames,'frame'),sel('Accent design',KS.decorMotifs,'motif')),sel('Accent placement',KS.decorPlacements,'placement'),
         h('div',{class:'decor-colors'},color('Border & accent color','color'),color('Second accent color','accent')),
         h('div',{class:'source-filter-grid'},range('Border thickness','width',.5,3,.1),range('Edge spacing','inset',2,14,.5)),
         range('Accent size','scale',1.5,9,.5),h('label',{class:'template-option'},bg,'Custom panel background'),
         d.bg?color('Background color','bg'):null,
-        h('div',{class:'btn-row'},btn('Copy to all panels',()=>{const v=current();for(const k of panels)draft[k]={...v};refresh();toast('Decoration copied to every panel.')},'small'),btn('Remove decoration',()=>{delete draft[panel];refresh()},'small danger')));
+        h('div',{class:'btn-row'},btn('Copy to all panels',()=>{const v=current();for(const k of panels){draft[k]={...v};if(borders[role])borders['border-'+k]=borders[role];else delete borders['border-'+k]}refresh();toast('Decoration copied to every panel.')},'small'),btn('Remove decoration',()=>{delete draft[panel];delete borders[role];refresh()},'small danger')));
       repaint()
     }
     const body=h('div',{class:'sheet studio-sheet'},h('div',{class:'sheet-head'},h('h3',null,'Borders & accents'),btn('Cancel',closeModal,'small')),tabs,preview,
       h('p',{class:'hint'},'Create your own border and corner art for each panel. For a clean background, remove the original artwork under Template elements.'),controls,
-      btn('Apply decorations',()=>{pushHistory();S.project.settings.cardDecor=draft;changed(true);closeModal();toast('Decorations applied.')},'primary wide'));
+      btn('Apply decorations',()=>{pushHistory();S.project.settings.cardDecor=draft;S.project.content=borders;changed(true);closeModal();toast('Decorations applied.')},'primary wide'));
     refresh();openModal(body)
   }
   const templateTools=()=>h('div',{class:'btn-row template-tools'},btn('Template elements',templateEditor,'small'),btn('Borders & accents',decorationEditor,'small'));
@@ -1115,7 +1139,19 @@
   };
   const SIDE_NAMES = { card: ['outside', 'inside'], flat: ['front', 'back'] };
 
-  let prep = { token: 0, res: null, imgs: null, dpi: 200 };
+  const appleMobile = /iPad|iPhone|iPod/i.test(navigator.userAgent + ' ' + (navigator.platform || '')) ||
+    (/Mac/i.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
+  let prep = { token: 0, res: null, imgs: null, dpi: 200, readyDpi: 200, pdfs: new Map(), pdfUrls: new Map() };
+
+  // Release old rendering buffers. Give any open PDF viewer time to read its URL.
+  function clearPreparedPrint() {
+    ++prep.token;
+    if (prep.imgs) prep.imgs.forEach(im => URL.revokeObjectURL(im.src));
+    for (const url of prep.pdfUrls.values()) setTimeout(() => URL.revokeObjectURL(url), 5*60*1000);
+    prep.res = null; prep.imgs = null; prep.pdfs = new Map(); prep.pdfUrls = new Map();
+    $('#print-root').replaceChildren();
+    $('#pageStyle').textContent = '';
+  }
   const isDuplex = () => S.built.sheets.length === 2;
   function printOpts() {
     const po = S.project.print = S.project.print || {};
@@ -1124,12 +1160,12 @@
     return po;
   }
 
-  function sheetCanvas(sh, i, scale, getImage) {
+  function sheetCanvas(sh, i, scale, getImage, built=S.built, flip=printOpts().flip2) {
     const c = document.createElement('canvas');
     c.width = Math.round(sh.w * scale); c.height = Math.round(sh.h * scale);
     const x = c.getContext('2d');
-    if (i % 2 === 1 && isDuplex() && printOpts().flip2) { x.translate(c.width, c.height); x.rotate(Math.PI); }
-    KS.drawSheet(x, sh, S.built, scale, { preview: false, getImage });
+    if (i % 2 === 1 && built.sheets.length === 2 && flip) { x.translate(c.width, c.height); x.rotate(Math.PI); }
+    KS.drawSheet(x, sh, built, scale, { preview: false, getImage });
     return c;
   }
 
@@ -1137,7 +1173,7 @@
     saveNow();
     S.sel = null; renderDock(); requestRender();
     const po = printOpts(), duplex = isDuplex(), names = SIDE_NAMES[S.project.type] || ['side 1', 'side 2'];
-    const body = h('div', { class: 'sheet tall' });
+    const body = h('div', { class: 'sheet tall print-sheet' });
     const render = () => {
       body.innerHTML = '';
       const previews = h('div', { class: 'sheet-previews' });
@@ -1150,8 +1186,11 @@
       });
       const missing = emptySlots().length;
       const B = (label, fn, cls) => { const b = btn(label, fn, cls); b.disabled = !prep.res; b.dataset.needs = '1'; return b; };
+      const P = (label, idx) => B(label, () => doPrint(idx), 'primary wide');
+      const V = (label, idx, cls='wide') => B(label, () => openPrintablePdf(idx), cls);
+      const mobileHint = appleMobile ? h('p', { class: 'print-path hint' }, 'On iPhone or iPad, choose Print in the share sheet or PDF viewer. No need to save a file first.') : null;
       body.append(...[
-        h('div', { class: 'sheet-head' }, h('h3', null, 'Print'), h('button', { class: 'icon-btn', onclick: closeModal }, '✕')),
+        h('div', { class: 'sheet-head' }, h('h3', null, 'Print'), h('button', { class: 'icon-btn', 'aria-label':'Close print setup', onclick: closeModal }, '✕')),
         KS.text.overflows(S.built).length?h('p',{class:'warn'},'Some text is larger than its box and may be clipped. Enlarge the box or enable Auto-fit before printing.'):null,
         missing ? h('p', { class: 'warn' }, `${missing} photo spot${missing > 1 ? 's are' : ' is'} still empty — ${missing > 1 ? 'they' : 'it'}’ll print blank.`) : null,
         ['card','flat'].includes(S.project.type)?btn('Extras · Paper pop-up kit',pop.kit,'wide'):null, previews,
@@ -1164,14 +1203,14 @@
               h('button', { class: 'chip' + (po.mode === 'auto' ? ' on' : ''), onclick: () => setPo('mode', 'auto') }, 'My printer prints both sides'),
               h('button', { class: 'chip' + (po.mode === 'manual' ? ' on' : ''), onclick: () => setPo('mode', 'manual') }, 'One side at a time'))),
           h('div', { class: 'field inline' }, h('label', null, `Turn the ${names[1]} upside-down`),
-            h('button', { class: 'switch' + (po.flip2 ? ' on' : ''), onclick: () => setPo('flip2', !po.flip2, true) }, h('i'))),
-          h('p', { class: 'hint' }, `If the ${names[1]} comes out upside-down, flip this switch and print again. iPhone printers flip sideways pages the long way, so this is on by default for sideways cards.`));
+            h('button', { class: 'switch' + (po.flip2 ? ' on' : ''), role:'switch', 'aria-label':`Turn the ${names[1]} upside-down`, 'aria-checked':String(po.flip2), onclick: () => setPo('flip2', !po.flip2, true) }, h('i'))),
+          h('p', { class: 'hint' }, `If the ${names[1]} comes out upside-down, flip this switch and print again. This normally compensates for long-edge duplex printing on a landscape sheet. Printer settings can vary.`));
         if (po.mode === 'auto') {
           body.append(
             h('ol', { class: 'steps' },
-              h('li', null, 'Tap ', h('b', null, 'Print'), ' (or Save / share PDF → Print).'),
-              h('li', null, 'In Print Options turn on ', h('b', null, 'Double-sided'), '. If you don’t see it, your printer can’t do it automatically — choose “One side at a time” above.')),
-            statusEl(), B('Print', () => doPrint([0, 1]), 'primary wide'), B('Save / share PDF', () => sharePdf([0, 1]), 'wide'), B('Save as images', () => shareImages([0, 1]), 'wide'));
+              h('li', null, 'Tap ', h('b', null, 'Print'), appleMobile ? ' below.' : ' to open your browser’s print dialog.'),
+              h('li', null, 'In Print Options, enable ', h('b', null, 'Double-sided'), ' if offered. Otherwise choose “One side at a time” above.')),
+            statusEl(), P('Print', [0, 1]), mobileHint, V('Open printable PDF', [0, 1]), B('Save / share PDF', () => sharePdf([0, 1]), 'wide'), B('Save as images', () => shareImages([0, 1]), 'wide'));
         } else {
           body.append(
             h('ol', { class: 'steps' },
@@ -1179,49 +1218,52 @@
               h('li', null, 'Take the printed sheet and put it back in the paper tray so the ', h('b', null, 'blank side'), ' gets printed, with the ', h('b', null, 'same edge going in first'), '. Not sure which way? Draw an arrow on a scrap sheet, print side 1 on it, and see where it lands.'),
               h('li', null, h('b', null, `Print side 2 (${names[1]}).`))),
             statusEl(),
-            B(`1 · Print ${names[0]}`, () => doPrint([0]), 'primary wide'),
-            B(`2 · Print ${names[1]}`, () => doPrint([1]), 'primary wide'),
+            P(`1 · Print ${names[0]}`, [0]),
+            P(`2 · Print ${names[1]}`, [1]), mobileHint,
+            h('div', { class:'btn-row' }, V(`Open ${names[0]} PDF`, [0], 'small'), V(`Open ${names[1]} PDF`, [1], 'small')),
             h('div', { class: 'btn-row' }, B(`PDF: ${names[0]}`, () => sharePdf([0])), B(`PDF: ${names[1]}`, () => sharePdf([1])), B('Images', () => shareImages([0, 1]))));
         }
       } else {
-        body.append(statusEl(), B('Print', () => doPrint(null), 'primary wide'), B('Save / share PDF', () => sharePdf(null), 'wide'), B('Save as images', () => shareImages(null), 'wide'));
+        body.append(statusEl(), P('Print', null), mobileHint, V('Open printable PDF', null), B('Save / share PDF', () => sharePdf(null), 'wide'), B('Save as images', () => shareImages(null), 'wide'));
       }
       body.append(h('div', { class: 'field' }, h('label', null, 'Quality'),
         h('div', { class: 'chips' }, [[150, 'Draft'], [200, 'Standard'], [300, 'Best']].map(([d, l]) => h('button', { class: 'chip' + (prep.dpi === d ? ' on' : ''), onclick: () => { prep.dpi = d; render(); prepare(); } }, l)))),
-        h('p', { class: 'fine' }, 'On iPhone, “Save / share PDF” then Print from the share sheet gives the most exact size.'));
+        h('p', { class: 'fine' }, (duplex && po.mode === 'manual' ? `If printing does not open, use Open ${names[0]} PDF or Open ${names[1]} PDF for the desired side. ` : 'If printing does not open, tap Open printable PDF. ') + 'In your PDF viewer use Share → Print or the print icon. Choose the document’s paper size and 100% / Actual size if offered.'));
     };
-    const statusEl = () => h('p', { id: 'prepStatus', class: 'hint' }, prep.res ? readyText() : 'Preparing…');
-    prep.res = null;
+    const statusEl = () => h('p', { id: 'prepStatus', class: 'hint', role:'status', 'aria-live':'polite' }, prep.res ? readyText() : 'Preparing…');
+    clearPreparedPrint();
     render();
     openModal(body);
     prepare();
   }
-  const readyText = () => `Ready · ${prep.res.length} page${prep.res.length > 1 ? 's' : ''} at ${prep.dpi} dpi`;
+  const readyText = () => prep.res ? `Ready · ${prep.res.length} page${prep.res.length > 1 ? 's' : ''} at ${prep.readyDpi} dpi` : 'Preparing…';
 
   async function prepare() {
-    const token = ++prep.token;
-    prep.res = null;
-    document.querySelectorAll('[data-needs]').forEach((b) => (b.disabled = true));
+    clearPreparedPrint();
+    const token = prep.token, built = S.built, dpi = prep.dpi, flip = printOpts().flip2;
+    document.querySelectorAll('.print-sheet [data-needs]').forEach((b) => (b.disabled = true));
     const st = () => $('#prepStatus');
     if (st()) st().textContent = 'Preparing…';
     try {
-      const res = await exportSheets(S.built, prep.dpi, (i, n, what) => { if (token === prep.token && st()) st().textContent = `${what} ${i} of ${n}…`; });
+      const res = await exportSheets(built, dpi, (i, n, what) => { if (token === prep.token && st()) st().textContent = `${what} ${i} of ${n}…`; }, flip, () => token !== prep.token);
       if (token !== prep.token) return;
       const imgs = res.map((r) => { const im = new Image(); im.src = URL.createObjectURL(r.blob); im.style.cssText = `width:${r.w}in;height:${r.h}in`; return im; });
       await Promise.all(imgs.map((im) => (im.decode ? im.decode().catch(() => {}) : null)));
-      if (token !== prep.token) return;
-      if (prep.imgs) prep.imgs.forEach((im) => URL.revokeObjectURL(im.src));
-      prep.res = res; prep.imgs = imgs;
+      if (token !== prep.token) { imgs.forEach(im => URL.revokeObjectURL(im.src)); return; }
+      prep.res = res; prep.imgs = imgs; prep.readyDpi = dpi;
+      // Decode and mount the printable document before the user initiates native printing.
+      $('#print-root').replaceChildren(...imgs);
       $('#pageStyle').textContent = `@page { size: ${res[0].w}in ${res[0].h}in; margin: 0; }`;
-      document.querySelectorAll('[data-needs]').forEach((b) => (b.disabled = false));
+      document.querySelectorAll('.print-sheet [data-needs]').forEach((b) => (b.disabled = false));
       if (st()) st().textContent = readyText();
     } catch (e) {
+      if (token !== prep.token) return;
       console.error(e);
-      if (st()) st().textContent = 'Something went wrong: ' + e.message + (prep.dpi > 150 ? ' — try Draft quality.' : '');
+      if (st()) st().textContent = 'Something went wrong: ' + e.message + (dpi > 150 ? ' — try Draft quality.' : '');
     }
   }
 
-  async function exportSheets(built, dpi, progress) {
+  async function exportSheets(built, dpi, progress, flip, cancelled=()=>false) {
     const need = new Map();
     built.sheets.forEach((sh) => sh.placements.forEach((p) => {
       const sf = built.byKey[p.key];
@@ -1234,30 +1276,103 @@
       });
     }));
     const imgs = new Map();
-    let i = 0;
-    for (const [key, px] of need) {
-      progress(++i, need.size, 'Loading photo');
-      const [id, f] = key.split('|');
-      imgs.set(key, await KS.photos.loadScaled(id, f, px));
-    }
-    const out = [];
-    for (let k = 0; k < built.sheets.length; k++) {
-      progress(k + 1, built.sheets.length, 'Rendering page');
-      const sh = built.sheets[k];
-      const c = sheetCanvas(sh, k, dpi, (id, f) => imgs.get(id + '|' + (f || 'none')) || null);
-      const blob = await KS.toBlob(c, 'image/jpeg', 0.92);
-      out.push({ w: sh.w, h: sh.h, pxW: c.width, pxH: c.height, blob, buf: await blob.arrayBuffer() });
-      c.width = c.height = 0;
-    }
-    imgs.forEach((c) => { if (c) c.width = c.height = 0; });
-    return out;
+    try {
+      let i = 0;
+      for (const [key, px] of need) {
+        if (cancelled()) return [];
+        progress(++i, need.size, 'Loading photo');
+        const [id, f] = key.split('|');
+        imgs.set(key, await KS.photos.loadScaled(id, f, px));
+      }
+      const out = [];
+      for (let k = 0; k < built.sheets.length; k++) {
+        if (cancelled()) return [];
+        progress(k + 1, built.sheets.length, 'Rendering page');
+        const sh = built.sheets[k];
+        const c = sheetCanvas(sh, k, dpi, (id, f) => imgs.get(id + '|' + (f || 'none')) || null, built, flip);
+        try {
+          const blob = await KS.toBlob(c, 'image/jpeg', 0.92);
+          out.push({ w: sh.w, h: sh.h, pxW: c.width, pxH: c.height, blob, buf: await blob.arrayBuffer() });
+        } finally { c.width = c.height = 0; }
+      }
+      return out;
+    } finally { imgs.forEach(c => { if (c) c.width = c.height = 0; }); }
   }
 
   const pick = (arr, idx) => (idx ? idx.map((i) => arr[i]).filter(Boolean) : arr);
+  const pdfKey = idx => (idx || prep.res.map((_, i) => i)).join(',');
+  function preparedPdf(idx) {
+    if (!prep.res?.length) return null;
+    const key = pdfKey(idx);
+    if (!prep.pdfs.has(key)) {
+      const names = SIDE_NAMES[S.project.type] || ['side-1', 'side-2'];
+      const suffix = idx && idx.length === 1 ? '-' + names[idx[0]] : '';
+      prep.pdfs.set(key, new File([KS.pdf.make(pick(prep.res, idx))], slug(S.project.name) + suffix + '.pdf', { type: 'application/pdf' }));
+    }
+    return prep.pdfs.get(key);
+  }
+
+  function printStatus(message) {
+    const st = $('#prepStatus');
+    if (st) st.textContent = message;
+  }
+
+  function canSharePdf(file) {
+    try { return !!(file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })); }
+    catch { return false; }
+  }
+
+  function openPrintablePdf(idx) {
+    if (!prep.res) return;
+    try {
+      const key = pdfKey(idx), file = preparedPdf(idx);
+      if (!prep.pdfUrls.has(key)) prep.pdfUrls.set(key, URL.createObjectURL(file));
+      const url = prep.pdfUrls.get(key), win = window.open(url, '_blank');
+      if (win) {
+        try { win.opener = null; } catch {}
+        printStatus('PDF opened. Use Share → Print or the PDF viewer’s print icon.');
+      } else {
+        const st = $('#prepStatus');
+        if (st) st.replaceChildren(document.createTextNode('The PDF may have been blocked. '),
+          h('a', {href:url,target:'_blank',rel:'noopener noreferrer'}, 'Tap here to open the printable PDF'), document.createTextNode('.'));
+        else toast('Open printable PDF again or use Save / share PDF.');
+      }
+    } catch (e) { printStatus('Unable to open the PDF. Try Save / share PDF.'); }
+  }
+
   function doPrint(idx) {
-    if (!prep.imgs) return;
-    $('#print-root').replaceChildren(...pick(prep.imgs, idx));
-    window.print();
+    if (!prep.res) return;
+    const token = prep.token;
+    // Safari and home-screen apps may ignore window.print(). Hand the exact-size PDF
+    // to the native share sheet directly from the button click, retaining user activation.
+    if (appleMobile) {
+      let file;
+      try { file = preparedPdf(idx); } catch (e) { printStatus('Could not prepare PDF. Try Draft quality and print again.'); return; }
+      if (!canSharePdf(file)) { openPrintablePdf(idx); return; }
+      const failure = e => {
+        if (prep.token !== token) return;
+        const names = SIDE_NAMES[S.project.type] || ['side 1', 'side 2'];
+        const fallback = idx?.length === 1 ? 'Open ' + names[idx[0]] + ' PDF' : 'Open printable PDF';
+        printStatus(e?.name === 'AbortError' ? readyText() : 'Could not open the share sheet. Tap ' + fallback + ' to print without saving.');
+      };
+      printStatus('Choose Print in the share sheet, then select your printer.');
+      try {
+        Promise.resolve(navigator.share({ files: [file], title: S.project.name || 'Keepsake' }))
+          .then(() => {
+            if (prep.token === token) printStatus(readyText());
+          }, failure);
+      } catch (e) { failure(e); }
+      return;
+    }
+    // Desktop keeps the normal browser print dialog. PDF preview remains a fallback.
+    const imgs = pick(prep.imgs || [], idx);
+    if (!imgs.length || imgs.some(im => !im.complete || !im.naturalWidth) || typeof window.print !== 'function') {
+      openPrintablePdf(idx); return;
+    }
+    $('#print-root').replaceChildren(...imgs);
+    printStatus('Opening print dialog. If nothing opens, tap Open printable PDF.');
+    try { window.print(); }
+    catch { openPrintablePdf(idx); }
   }
 
   function download(file) {
@@ -1271,10 +1386,8 @@
     } else files.forEach(download);
   }
   function sharePdf(idx) {
-    if (!prep.res) return;
-    const names = SIDE_NAMES[S.project.type] || ['side-1', 'side-2'];
-    const suffix = idx && idx.length === 1 ? '-' + names[idx[0]] : '';
-    share([new File([KS.pdf.make(pick(prep.res, idx))], slug(S.project.name) + suffix + '.pdf', { type: 'application/pdf' })]);
+    const file = preparedPdf(idx);
+    if (file) share([file]);
   }
   function shareImages(idx) {
     if (!prep.res) return;
@@ -1284,11 +1397,12 @@
   // ================= MODAL =================
   function openModal(node, dismiss = closeModal) {
     const m = $('#modal');
+    if (m.querySelector('.print-sheet') && !node.classList.contains('print-sheet')) clearPreparedPrint();
     m.innerHTML = '';
     m.append(h('div', { class: 'backdrop', onclick: dismiss }), node);
     m.classList.remove('hidden');
   }
-  function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; prep.token++; }
+  function closeModal() { if ($('#modal').querySelector('.print-sheet')) clearPreparedPrint(); else ++prep.token; $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
 
   document.addEventListener('selectionchange',()=>S.textSelection?.());
 
@@ -1334,6 +1448,7 @@
   }
   KS.workbench=KS.workbenchInit({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,openProject,pushHistory,changed});
   $('#openStencils').onclick=KS.workbench.stencils;
+  $('#openAssets').onclick=()=>KS.workbench.assets();
   $('#openFiles').onclick=KS.workbench.toolsMenu;
   $('#openPrompt').onclick=()=>KS.workbench.promptStudio();
   $('#openSources').onclick=()=>KS.workbench.freeSources();

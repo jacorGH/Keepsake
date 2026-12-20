@@ -4,8 +4,9 @@
  const btn=(t,f,cls='')=>el('button',{type:'button',class:'btn '+cls,onclick:f},t);
  const canvas=(w,h)=>el('canvas',{width:w,height:h});
  const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
- const layout={1:[1,1],2:[2,1],3:[3,1],4:[2,2],5:[3,2],6:[3,2],v2:[1,2],v3:[1,3],v6:[2,3]};
- const options=[['auto','Auto-detect pieces'],['1','One piece'],['2','2 across'],['v2','2 down'],['3','3 across'],['v3','3 down'],['4','2 × 2 (4 pieces)'],['5','3 × 2 (5 pieces)'],['6','3 × 2 (6 pieces)'],['v6','2 × 3 (6 pieces)']];
+ const layout={1:[1,1],2:[2,1],3:[3,1],4:[2,2],5:[3,2],6:[3,2],v2:[1,2],v3:[1,3],v6:[2,3],8:[4,2],v8:[2,4],9:[3,3],12:[4,3],v12:[3,4],16:[4,4],20:[5,4],v20:[4,5],24:[6,4],v24:[4,6]};
+ const MAX_REGIONS=24;
+ const options=[['auto','Auto-detect pieces'],['1','One piece'],['2','2 across'],['v2','2 down'],['3','3 across'],['v3','3 down'],['4','2 × 2 (4 pieces)'],['5','3 × 2 (5 pieces)'],['6','3 × 2 (6 pieces)'],['v6','2 × 3 (6 pieces)'],['8','4 × 2 (8 pieces)'],['v8','2 × 4 (8 pieces)'],['9','3 × 3 (9 pieces)'],['12','4 × 3 (12 pieces)'],['v12','3 × 4 (12 pieces)'],['16','4 × 4 (16 pieces)'],['20','5 × 4 (20 pieces)'],['v20','4 × 5 (20 pieces)'],['24','6 × 4 (24 pieces)'],['v24','4 × 6 (24 pieces)']];
  const whole=src=>[{x:0,y:0,w:src.width,h:src.height}];
  function gridRegions(src,key,align=true){
   const [cols,rows]=layout[key]||layout[1],n=key==='5'?5:cols*rows;
@@ -43,7 +44,7 @@
   const rectInk=(l,t,r,b)=>sat[b*(w+1)+r]-sat[t*(w+1)+r]-sat[b*(w+1)+l]+sat[t*(w+1)+l];
   // Require true blank gutters and foreground in every occupied cell. Avoid splitting ordinary images.
   const clean=(s,l,real)=>l.slice(1,-1).every(v=>{const j=clamp(Math.round(v/real*s.length),1,s.length-2);return Math.max(s[j-1],s[j],s[j+1])<.022});
-  for(const [cols,rows] of [[3,2],[2,3],[2,2],[3,1],[1,3],[2,1],[1,2]]){
+  for(const [cols,rows] of [[6,4],[4,6],[5,4],[4,5],[4,4],[4,3],[3,4],[3,3],[4,2],[2,4],[3,2],[2,3],[2,2],[3,1],[1,3],[2,1],[1,2]]){
    const xs=lines(x,cols,w,true),ys=lines(y,rows,h,true);if(!clean(x,xs,w)||!clean(y,ys,h))continue;
    const regions=[];let missed=false;
    for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
@@ -83,14 +84,14 @@
    drawRegions(cv,src,rects,active);const r=rects[active],ctx=preview.getContext('2d');ctx.clearRect(0,0,180,100);
    if(r){const s=Math.min(174/r.w,94/r.h);ctx.drawImage(src,r.x,r.y,r.w,r.h,(180-r.w*s)/2,(100-r.h*s)/2,r.w*s,r.h*s)}
    status.textContent=draw?'Draw a box around the next piece.':rects.length+' region'+(rects.length===1?'':'s')+(r?' · selected '+(active+1)+' · '+Math.round(r.w)+' × '+Math.round(r.h)+' px':'');
-   add.classList.toggle('on',draw);add.textContent=draw?'Cancel drawing':'Draw new region';add.disabled=!draw&&rects.length>=6;del.disabled=!r;undo.disabled=!history.length;apply.disabled=busy||!rects.length;
+   add.classList.toggle('on',draw);add.textContent=draw?'Cancel drawing':'Draw new region';add.disabled=!draw&&rects.length>=MAX_REGIONS;del.disabled=!r;undo.disabled=!history.length;apply.disabled=busy||!rects.length;
    if(rebuild){list.replaceChildren(...rects.map((_,i)=>btn('Piece '+(i+1),()=>{active=i;draw=false;paint()},'small'+(active===i?' on':''))))}
    for(const [key,l] of Object.entries(controls)){const f=l.querySelector('input');f.disabled=!r;if(r)f.value=Math.round(r[key]/(key==='x'||key==='w'?src.width:src.height)*1000)}
   }
   const point=e=>{const b=cv.getBoundingClientRect();return {x:clamp((e.clientX-b.left)*src.width/b.width,0,src.width),y:clamp((e.clientY-b.top)*src.height/b.height,0,src.height)}};
   cv.onpointerdown=e=>{
    if(busy||drag||e.pointerType==='mouse'&&e.button!==0)return;const p=point(e),b=cv.getBoundingClientRect(),tx=18*src.width/b.width,ty=18*src.height/b.height;
-   if(draw&&rects.length<6){checkpoint();active=rects.length;rects.push({x:p.x,y:p.y,w:1,h:1});drag={p,id:e.pointerId,newRect:true};draw=false}
+   if(draw&&rects.length<MAX_REGIONS){checkpoint();active=rects.length;rects.push({x:p.x,y:p.y,w:1,h:1});drag={p,id:e.pointerId,newRect:true};draw=false}
    else{let idx=-1,corner=null,best=Infinity;
     const r=rects[active];if(r)for(const [a,c] of [[0,0],[1,0],[0,1],[1,1]]){const d=Math.hypot((p.x-r.x-a*r.w)/tx,(p.y-r.y-c*r.h)/ty);if(d<1&&d<best){best=d;corner=[a,c];idx=active}}
     if(idx<0)for(let i=rects.length-1;i>=0;i--){const r=rects[i];if(p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h){idx=i;break}}
@@ -111,7 +112,7 @@
   const body=el('div',{class:'sheet studio-sheet slice-sheet'},el('div',{class:'sheet-head'},el('h3',{},title),btn('Cancel',()=>{if(!busy)close()},'small')),
    el('div',{class:'slice-toolbar'},pick,btn('Reset layout',reset,'small')),el('div',{class:'slice-stage'},cv),status,
    el('div',{class:'slice-region-tools'},add,del,undo),list,el('div',{class:'slice-selection'},preview,el('div',{class:'slice-sliders'},...Object.values(controls))),
-   el('p',{class:'hint'},'Tap a numbered region to select it. Drag inside to move, drag its corners to resize, or draw a new region. Each box becomes a separate cutout; the original file is kept.'),el('div',{class:'slice-footer'},apply));
+   el('p',{class:'hint'},'Tap a numbered region to select it. Drag inside to move, drag its corners to resize, or draw a new region. Draw up to 24 regions. Each box becomes a separate cutout; your original file is unchanged.'),el('div',{class:'slice-footer'},apply));
   openModal(body,()=>{if(!busy)close()});paint();requestAnimationFrame(()=>paint())
  }
  KS.slice={detect,gridRegions,drawRegions,edit,options};

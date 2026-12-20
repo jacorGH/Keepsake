@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 7.7 · Always distribute this project as `keepsake.zip`.
+Release 8.0 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -137,3 +137,23 @@ manifest.webmanifest  icons/   PWA install
 - Multiple sheets and individual photos can be imported together. The six-layer cap is enforced across all selected pieces, not the number of source files.
 - Selecting a recognizable contact sheet from **Photo art assets** opens the slice importer automatically. For undetected layouts, use **Edit / slice selected artwork** from the picker. For an existing photo layer, choose **Edit / slice artwork** to replace only that layer with selected slices, subject to available layer slots.
 - All cutting is local and non-destructive to the original download or existing saved photo. New selected pieces are stored as individual editable photo layers, with transparent subject outlines when background removal succeeds. Paper kits, stencils and portable card exports use those individual assets. Plain-white removal is conservative to reduce damage to pale illustration details; busy or adjoining artwork may need manual regions or an external background remover.
+
+## Release 7.8 — Borders and free frame artwork
+
+Decorate → Border style offers 12 new patterns and eight new presets. Free border artwork links to Openclipart and Public Domain Vectors. Download a frame, choose Import border and apply decorations. The frame stretches to the selected panel. Clearing near-white pixels is enabled by default. Disable it for artwork with white details and an already transparent center. Imported borders use the photo library and travel in editable files and backups. Use editable sharing or GIF for cards with image borders. Built-in patterns work offline.
+
+## Release 7.9 — iPhone and iPad printing
+
+- The primary Print button sends the prepared, correctly sized PDF to the native share sheet on iPhone and iPad. Tap Print in that sheet and choose your AirPrint printer; saving the file first is unnecessary. The browser cannot choose your printer or automatically start a print job.
+- If native sharing is unavailable, Print opens the PDF viewer. Open printable PDF also works as an explicit fallback. If opening a tab is blocked, a direct PDF link is displayed. Desktop printing continues to open the regular browser print dialog.
+- Automatic duplex prints both pages; manual duplex sends only the selected side. The inside rotation switch, page size and chosen quality are applied to the same rendered pages in printing, PDF sharing, and image saving. Preparation cancels obsolete render jobs when settings change. Existing projects are unaffected.
+
+
+## Release 8.0 — Stencil packs and named assets
+
+- **My stencils → Import artwork**: import sheets or individual images, detect clean gutters automatically, choose grids of up to 24 pieces, or draw up to 24 manual slice rectangles on a source image.
+- Select the desired cutouts and choose a batch size (1–6). **Save selected as new pack** creates one stencil; larger selections are divided into sequentially named packs. Save additional groups without reopening the sheet. **Select next batch** selects the next unpacked pieces. The six-layer limit for an individual card or stencil remains.
+- Give each piece a name. Changing a name automatically saves that cutout to My assets, even when unchecked. **Save named assets** stores the remaining named cutouts without making a stencil, and saving or importing a pack also saves all named nonempty cutouts. Saved artwork is reusable and searchable; multiple packs in one session can reference the same asset. Editing saved artwork pixels creates a new asset instead of overwriting the earlier version.
+- Import more than six source files from My stencils: the first six are active; additional files wait in a queue. Save the current named assets before loading the next image batch. Clear a name if you want to skip an unwanted piece. The card designer still limits active source files to six.
+- **My assets** is available on Home and in My stencils. Search by name, select transparent cutouts or photos, create a pack from existing assets without duplicating them, or edit and slice more artwork. Packs can be exported, printed, reused and backed up with the rest of the local library.
+- Import processing and storage remain on-device. The browser's storage capacity still applies; use full backups regularly.

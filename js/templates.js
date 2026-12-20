@@ -370,7 +370,7 @@
   KS.templateHiddenKeys=Object.entries(templateRoles).flatMap(([side,roles])=>['art','text',...roles].map(r=>side+':'+r));
   KS.templateGroupKeys=['front:art','front:text','inside:art','inside:text','back:art','back:text'];
   KS.cardDecorPanels={front:'Front', 'inside-left':'Inside left', 'inside-right':'Inside right', back:'Back'};
-  KS.decorFrames=[['none','None'],['single','Single line'],['double','Double line'],['dashed','Dashed'],['rounded','Rounded'],['ornate','Corner flourishes']];
+  KS.decorFrames=[['none','None'],['single','Single line'],['double','Double line'],['dashed','Dashed'],['rounded','Rounded'],['ornate','Corner flourishes'],['pine','Evergreen & berries'],['flower','Wildflowers'],['vine','Laurel vine'],['candy','Candy stripe'],['beads','Pearls'],['lace','Scalloped lace'],['wave','Ocean waves'],['deco','Art Deco'],['quilt','Patchwork'],['post','Airmail'],['twist','Braided ribbon'],['spark','Starlight']];
   KS.decorMotifs=[['none','None'],['stars','Stars'],['hearts','Hearts'],['leaves','Leaf sprigs'],['snowflakes','Snowflakes'],['dots','Confetti'],['diamonds','Diamonds']];
   KS.decorPlacements=[['corners','Four corners'],['edges','Around the edges'],['top-bottom','Top & bottom'],['scatter','Scattered edge accents']];
   KS.decorDefault={frame:'none',motif:'none',placement:'corners',color:'#b68b43',accent:'#29705c',width:1,inset:5,scale:4,bg:null};
@@ -385,11 +385,13 @@
     if(el.type==='photo'&&el.photo?.id)return true;
     return !hidden.includes(sf.key+':art');
   };
-  function decorateCard(sf,settings){
+  function decorateCard(sf,settings,c){
     const backgrounds=[],borders=[];
     for(const key of KS.decorKeys(sf)){
       const cfg=settings.cardDecor?.[key];if(!cfg)continue;
       const d={...KS.decorDefault,...cfg},bounds=KS.decorPanelBounds(sf,key);
+      const photo=c['border-'+key]?.photo;
+      if(photo?.id)borders.push({type:'photo',...bounds,photo,customDecoration:true,borderImage:true});
       if(d.bg)backgrounds.push(R(bounds.x,bounds.y,bounds.w,bounds.h,{fill:d.bg,customDecoration:true}));
       if(d.frame!=='none'||d.motif!=='none')borders.push({type:'cardDecor',...bounds,decoration:d,customDecoration:true});
     }
@@ -427,7 +429,7 @@
     });
     if(cardTypes.includes(pr.type))for(const sf of b.surfaces){
       sf.elements=sf.elements.filter(el=>KS.isTemplateVisible(sf,el,pr.settings));
-      decorateCard(sf,pr.settings);
+      decorateCard(sf,pr.settings,c);
     }
     b.paper = KS.paper?.isClassic(pr.settings.effect) ? KS.paper.layersFor(pr.settings.effect,pr.settings) : null;
     b.byKey = Object.fromEntries(b.surfaces.map((s) => [s.key, s]));
