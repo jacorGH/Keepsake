@@ -537,3 +537,16 @@ input[type=url], input[type=search] { width: 100%; border: 1.5px solid var(--lin
 .mount-choice select{display:block;width:100%;font-size:16px;margin:7px 0 0}
 .mount-choice .btn{justify-self:start}
 .quick-range-line :disabled{opacity:.45}
+
+/* Mobile fold map keeps the card and anchor tools visible. */
+.designer-pin .placement-modes{grid-template-columns:repeat(4,minmax(0,1fr))}
+.fold-map-tools{display:grid;gap:3px;padding:3px 0}
+.fold-map-tools.hidden,.designer-orbit.hidden{display:none}
+.fold-map-options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 14px;font-size:12px;color:var(--ink)}
+.fold-map-options label{display:flex;align-items:center;gap:5px}
+.fold-map-options input{width:17px;height:17px;margin:0}
+.map-status{font-size:11px;margin:0;text-align:center}
+.fold-angle-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:5px 0}
+.fold-angle-presets .btn{min-height:33px;font-size:12px;padding:5px}
+.local-crease .hint{font-size:12px}
+.mount-measure{font-weight:600;color:var(--accent);font-size:12px}

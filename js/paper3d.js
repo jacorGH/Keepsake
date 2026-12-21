@@ -159,7 +159,7 @@
        if(g.supports)for(const m of g.supports)quad(m.pts,blank,rgb(...m.color),undefined,i);
        else quad(g.tab,blank,rgb(226,212,182),undefined,i);
        quad(g.faces[0],l.tex,[1,1,1],[[0,0],[.5,0],[.5,1],[0,1]],i);
-       quad(g.faces[1],l.tex,P.mountType(l)==='spring'?[1,1,1]:[.91,.93,.92],[[.5,0],[1,0],[1,1],[.5,1]],i);
+       quad(g.faces[1],l.tex,(P.mountType(l)==='spring'||P.isLocalMount(l))?[1,1,1]:[.91,.93,.92],[[.5,0],[1,0],[1,1],[.5,1]],i);
       }
      }
    }else if(p.back){

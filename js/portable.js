@@ -27,6 +27,7 @@
   valid(goodObj(v)&&str(v.piece,40)&&num(v.x,...P.placement.x)&&num(v.y,...P.placement.y)&&num(v.size,.20,1.45)&&num(v.depth,.08,.34),'An invalid pop-up layer was found.');
   const out={piece:v.piece,x:v.x,y:v.y,size:v.size,depth:v.depth};
   if(v.mount!=null){valid(Object.hasOwn(P.mounts,v.mount),'Unknown paper mounting mechanism.');out.mount=v.mount}
+  if(v.foldAngle!=null){valid(num(v.foldAngle,0,359),'Invalid local hinge angle.');out.foldAngle=v.foldAngle}
   if(v.piece==='photo'){
    valid(ident(v.photoId),'Missing image reference.');out.photoId=v.photoId;
    if(v.shape!=null){valid(['rectangle','oval','subject'].includes(v.shape));out.shape=v.shape}
