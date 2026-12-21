@@ -136,7 +136,7 @@
   function setFraction(v){fraction=v;angleInput.value=Math.round(v*100);angleLabel.textContent=Math.round(v*180)+'°';previewBtn.textContent=v>0?'Show closed card':'Show open card';if(v!==1)mode='rotate';syncMode();renderPreview()}
   angleInput.oninput=()=>setFraction(+angleInput.value/100);
   function updatePositionUI(){
-    for(const k of ['x','y']){const slider=controls.querySelector('[data-position="'+k+'"]');if(slider){slider.value=draft[selected][k];slider.closest('.layer-range').querySelector('.val').textContent=Math.round(draft[selected][k]*100)+'%'}}
+    for(const k of ['x','y']){const slider=controls.querySelector('[data-position="'+k+'"]');if(slider){slider.value=draft[selected][k];slider.closest('.layer-range').querySelector('.val').textContent=k==='x'&&P.mountType(draft[selected])==='vfold'?'At spine':Math.round(draft[selected][k]*100)+'%'}}
   }
   preview.addEventListener('pointerdown',e=>{
     if(mode!=='move'||fraction!==1||!scene||dragging||e.button!==0&&e.pointerType==='mouse')return;
@@ -149,7 +149,7 @@
   preview.addEventListener('pointermove',e=>{
     const d=dragging;if(!d||e.pointerId!==d.id)return;
     const pos=d.scene.onPlane(...P.canvasPoint(preview,e),d.z);if(!pos)return;
-    const x=clamp(d.from.x+pos[0]-d.p0[0],...P.placement.x),y=clamp(d.from.y-(pos[1]-d.p0[1])/(d.scene.ratio*.75),...P.placement.y);
+    const x=P.mountType(d.layer)==='vfold'?d.from.x:clamp(d.from.x+pos[0]-d.p0[0],...P.placement.x),y=clamp(d.from.y-(pos[1]-d.p0[1])/(d.scene.ratio*.75),...P.placement.y);
     d.moved=d.moved||Math.hypot(x-d.from.x,y-d.from.y)>.005;
     d.layer.x=+x.toFixed(4);d.layer.y=+y.toFixed(4);updatePositionUI();renderPreview();e.preventDefault()
   });
@@ -161,7 +161,7 @@
   preview.addEventListener('keydown',e=>{
     if(mode!=='move'||!draft[selected]||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
     const l=draft[selected],k=e.shiftKey?.06:.02;lastMove={layer:l,from:{x:l.x,y:l.y}};
-    l.x=+clamp(l.x+(['ArrowLeft','ArrowRight'].includes(e.key)?(e.key==='ArrowLeft'?-k:k):0),...P.placement.x).toFixed(4);
+    if(P.mountType(l)!=='vfold')l.x=+clamp(l.x+(['ArrowLeft','ArrowRight'].includes(e.key)?(e.key==='ArrowLeft'?-k:k):0),...P.placement.x).toFixed(4);
     l.y=+clamp(l.y+(['ArrowUp','ArrowDown'].includes(e.key)?(e.key==='ArrowUp'?-k:k):0),...P.placement.y).toFixed(4);
     updatePositionUI();syncMode();renderPreview();e.preventDefault()
   });
@@ -196,7 +196,7 @@
     try{
       const files=await filesFor([l.photoId]),index=draft.indexOf(l);
       if(index<0)return;
-      KS.studio.importer({openModal,close:returnToDesigner,toast,designer:true,capacity:7-draft.length,initialFiles:files,replaceLayer:true,onImport:async({layers,meta})=>{
+      KS.studio.importer({openModal,close:returnToDesigner,toast,designer:true,capacity:7-draft.length,initialFiles:files,replaceLayer:true,initialMount:P.mountType(l),onImport:async({layers,meta})=>{
         if(layers.length>7-draft.length)throw Error('Not enough free layers.');
         for(const m of meta){await load(m.id);if(!imgs.has(m.id))throw Error('An image could not be loaded.')}
         const arranged=layers.map((piece,i)=>({...piece,x:clamp(l.x+(i===0?0:(i%2?-.18:.18)),...P.placement.x),y:clamp(l.y+i*.12,...P.placement.y),size:layers.length===1?l.size:Math.max(.2,l.size*.85),depth:l.depth}));
@@ -257,15 +257,15 @@
     KS.photos.loadScaled(id,'none',620).then(c=>{if(!c)throw Error('Photo not found.');src=c;paint()}).catch(e=>status.textContent=e.message)
   }
   function row(name,key,min,max,step,unit=''){
-    const l=draft[selected],display=()=>Math.round(l[key]*100)+unit,value=el('span',{class:'val'},display()),input=el('input',{type:'range',min,max,step,value:l[key],'aria-label':name});
+    const l=draft[selected],locked=key==='x'&&P.mountType(l)==='vfold',display=()=>locked?'At spine':Math.round(l[key]*100)+unit,value=el('span',{class:'val'},display()),input=el('input',{type:'range',min,max,step,value:l[key],'aria-label':name});
     if(['x','y'].includes(key))input.dataset.position=key;
     let before=null;
-    const adjust=v=>{l[key]=+clamp(v,min,max).toFixed(4);input.value=l[key];value.textContent=display();syncMode();renderPreview()};
+    const adjust=v=>{if(locked)return;l[key]=+clamp(v,min,max).toFixed(4);input.value=l[key];value.textContent=display();syncMode();renderPreview()};
     input.onpointerdown=()=>{before=l[key]};input.onkeydown=()=>{before=l[key]};
     input.oninput=()=>{if(before==null)before=l[key];lastMove={layer:l,from:{[key]:before}};adjust(Number(input.value))};input.onchange=()=>{before=null};
     const nudge=d=>{lastMove={layer:l,from:{[key]:l[key]}};adjust(l[key]+d*(key==='depth'?.01:.02))};
     const minus=btn('−',()=>nudge(-1),'nudge'),plus=btn('+',()=>nudge(1),'nudge');
-    minus.setAttribute('aria-label','Decrease '+name);plus.setAttribute('aria-label','Increase '+name);
+    minus.setAttribute('aria-label','Decrease '+name);plus.setAttribute('aria-label','Increase '+name);input.disabled=minus.disabled=plus.disabled=locked;
     return el('div',{class:'layer-range quick-range'},el('span',{},name,value),el('div',{class:'quick-range-line'},minus,input,plus))
   }
   const photoControls=el('div',{class:'layer-controls photo-layer-controls'}),activeLayer=el('select',{'aria-label':'Active pop-up layer',onchange:e=>{selected=+e.target.value;refresh()}});
@@ -278,7 +278,7 @@
     draft.forEach((l,i)=>{
       const sw=canvas(90,90),c=sw.getContext('2d'),a=P.art[l.piece],img=imgs.get(l.photoId),r=l.piece==='drawn'?l.ratio:a?a.h/a.w:img?clamp(img.height/img.width,.4,1.65):1,w=Math.min(76,76/r);
       P.drawPiece(c,l.piece,(90-w)/2,(90-w*r)/2,w,{image:img,shape:l.shape,layer:l});
-      list.append(el('button',{class:'layer-row'+(i===selected?' on':''),'aria-pressed':i===selected,onclick:()=>{selected=i;refresh()}},sw,el('span',{},(i+1)+'. '+(a?.title||(l.piece==='drawn'?l.label||'Drawn shape':KS.photos.meta.get(l.photoId)?.name||'Personal photo'))),el('small',{},i===0?'Back':i===draft.length-1?'Front':'')))
+      list.append(el('button',{class:'layer-row'+(i===selected?' on':''),'aria-pressed':i===selected,onclick:()=>{selected=i;refresh()}},sw,el('span',{},(i+1)+'. '+(a?.title||(l.piece==='drawn'?l.label||'Drawn shape':KS.photos.meta.get(l.photoId)?.name||'Personal photo'))),el('small',{},P.mountType(l)!=='strip'?P.mounts[P.mountType(l)].short:i===0?'Back':i===draft.length-1?'Front':'')))
     });
     if(draft[selected]){
       const move=dir=>{const j=selected+dir;if(j<0||j>=draft.length)return;[draft[j],draft[selected]]=[draft[selected],draft[j]];selected=j;refresh()};
@@ -293,7 +293,12 @@
         const l=draft[selected],color=el('input',{type:'color',value:l.color,'aria-label':'Drawn shape color',oninput:e=>{l.color=e.target.value;renderPreview()}});
         photoControls.append(el('label',{class:'stencil-inline'},'Shape color',color))
       }
-      controls.append(row('Width','size',.20,1.45,.01,'%'),row('Left / right','x',...P.placement.x,.01,'%'),row('Back / front','y',...P.placement.y,.01,'%'),row('Mount depth','depth',.08,.34,.01,'%'));
+      const l=draft[selected],mount=P.mountType(l),mountPick=el('select',{'aria-label':'Mount mechanism'},Object.entries(P.mounts).map(([v,m])=>el('option',{value:v},m.label)));mountPick.value=mount;
+      mountPick.onchange=()=>{lastMove={layer:l,from:{mount}};l.mount=mountPick.value;refresh()};
+      const allMounts=btn('Apply mount to all layers',()=>{draft.forEach(p=>p.mount=mountPick.value);lastMove=null;refresh();toast('Mount mechanism applied to all layers')},'small');
+      allMounts.disabled=draft.length<2||draft.every(p=>P.mountType(p)===mount);
+      controls.append(el('div',{class:'mount-choice'},el('label',{class:'layer-range'},'Mount mechanism',mountPick),hint(P.mounts[mount].description),allMounts),
+       row('Width','size',.20,1.45,.01,'%'),row('Left / right','x',...P.placement.x,.01,'%'),row('Back / front','y',...P.placement.y,.01,'%'),row(mount==='vfold'?'Glue tab depth':mount==='spring'?'Spring width':'Mount depth','depth',.08,.34,.01,'%'));
       photoControls.append(el('div',{class:'btn-row'},btn('Move behind',()=>move(-1),'small'),btn('Move forward',()=>move(1),'small'),btn('Remove',()=>{draft.splice(selected,1);selected=Math.max(0,selected-1);refresh()},'small danger')));
     }else controls.append(hint('Add a piece or choose a base design.'));
     if(lastMove&&!draft.includes(lastMove.layer))lastMove=null;syncMode();renderPreview()
@@ -370,14 +375,15 @@
       el('div',{class:'btn-row'},drawToggle,btn('Import artwork / sheet',()=>importArtwork(),'small')),
       el('div',{class:'btn-row'},btn('AI Prompt Studio',()=>promptStudio(),'small'),btn('Free stencil sources',freeSources,'small')),drawBox),
     saveWrap,saveLibrary,
-    hint('The card preview stays visible as you scroll. Drag the selected piece or use the sliders. For printed cards, dry-fit the mounts and check that each piece fits inside the closed card.'));
+    hint('The card preview stays visible as you scroll. Drag the selected piece or use the sliders. Choose a mount per layer; edge-anchored V-folds stay on the spine. For printed cards, dry-fit the mounts and check that each piece fits inside the closed card.'));
   body.append(pin,scroller,standalone?null:el('div',{class:'designer-footer'},apply));
   openModal(body);Promise.all(draft.filter(l=>l.photoId).map(l=>load(l.photoId))).then(()=>{tex.clear();refresh()}).catch(e=>toast(e.message));refresh();if(openPhotoAssets||initialPhotoIds.length)choosePhotos(initialPhotoIds)
  }
  // Printer units: 100 art units correspond to one inch. PDF canvas is 200 dpi.
  async function kit({S,openModal,closeModal,share,toast}){
   const id=S.project.settings.effect,project=S.project;let front=S.built.byKey.front;
-  const layers=P.layersFor(id,project.settings),imgs=new Map(),faceImgs=new Map();
+  const originalLayers=P.layersFor(id,project.settings),imgs=new Map(),faceImgs=new Map();
+  let layers=originalLayers;
   if(!layers.length){toast('No paper layers yet. Add artwork in Designer, or use Print for the blank card.');return}
   try{for(const l of layers)if(l.photoId&&!imgs.has(l.photoId)){
     const pic=await KS.photos.loadScaled(l.photoId,'none',1600);if(!pic)throw Error('A pop-up photo is missing. Replace it in the designer.');imgs.set(l.photoId,pic)
@@ -392,10 +398,14 @@
   }}catch(e){toast(e.message);return}
   const title=project.stencilName||project.name||P.designs[id].name,body=el('div',{class:'sheet designer-sheet'}),preview=el('div',{class:'kit-pages'}),outline=el('input',{type:'checkbox'}),includeCard=el('input',{type:'checkbox','aria-label':'Include printed card pages'}),paper=el('select',{'aria-label':'Paper size'},el('option',{value:'letter'},'US Letter'),el('option',{value:'a4'},'A4'));
   paper.value=project.settings.paper==='a4'?'a4':'letter';
+  const kitMount=el('select',{'aria-label':'Kit mounting mechanism'},el('option',{value:'design'},'Use each layer’s chosen mount'),...Object.entries(P.mounts).map(([v,m])=>el('option',{value:v},'All: '+m.label))),mountSummary=el('p',{class:'hint','aria-live':'polite'});
+  kitMount.value='design';
   let sheets=[];
   const label=(c,s,x,y,size=17,color='#173e48')=>{c.font=size+'px Arial';c.fillStyle=color;c.fillText(s,x,y,Math.max(20,c.canvas.width/2-x-35))};
   function draw(){
    sheets=[];preview.replaceChildren();
+   layers=kitMount.value==='design'?originalLayers:originalLayers.map(l=>({...l,mount:kitMount.value}));
+   const kinds=new Set(layers.map(P.mountType));mountSummary.textContent=Object.keys(P.mounts).filter(k=>kinds.has(k)).map(k=>layers.filter(l=>P.mountType(l)===k).length+' × '+P.mounts[k].label).join(' · ');
    const size=paper.value==='a4'?[8.27,11.69]:[8.5,11],W=Math.round(size[0]*100),H=Math.round(size[1]*100),m=42;
    function page(heading,sub){
     const c=canvas(W*2,H*2),ctx=c.getContext('2d');ctx.scale(2,2);ctx.fillStyle='white';ctx.fillRect(0,0,W,H);
@@ -405,6 +415,23 @@
    }
    const cardBuild=KS.build({...project,settings:{...project.settings,paper:project.stencilName?paper.value:project.settings.paper,fold:project.stencilName?foldPick.value:project.settings.fold}});
    front=cardBuild.byKey.front;
+   const fw=front.w*100,cr=front.h/front.w;
+   const infos=layers.map(l=>{
+    const art=P.art[l.piece],img=imgs.get(l.photoId),ratio=l.piece==='drawn'?l.ratio:art?art.h/art.w:img?clamp(img.height/img.width,.4,1.65):1,mount=P.mountType(l);
+    if(mount==='strip'){
+     const aw=Math.min(l.size*.83*fw,fw*.94,(front.h-.6)*100/ratio,W-2*m-6,(H-435)/ratio),ah=aw*ratio,depth=clamp(l.depth*fw,36,Math.min(105,(W-2*m-16)/4));
+     return {art,img,ratio,mount,aw,ah,depth,rowH:ah+152}
+    }
+    let cap=Math.min((W-2*m-6)/fw,(H-500)/ratio/fw),plan,aw,ah,rowH,supportH;
+    for(let i=0;i<8;i++){
+     plan=P.mountPlan(l,cr,ratio,cap);aw=plan.w*fw;ah=plan.h*fw;
+     supportH=mount==='vfold'?(plan.rail+plan.tab)*fw+49:plan.spring*fw*2+62;
+     rowH=ah+supportH+102;
+     if(rowH+167<=H-90)break;
+     cap=plan.w*.86
+    }
+    return {art,img,ratio,mount,aw,ah,plan,rowH}
+   });
    if(includeCard.checked){
     for(const sheet of cardBuild.sheets){
       const scale=200,cv=canvas(Math.round(sheet.w*scale),Math.round(sheet.h*scale)),ctx=cv.getContext('2d');
@@ -413,7 +440,8 @@
     }
    }
    const c=page('Build your pop-up','You need cardstock, scissors, a ruler and glue.');
-   const steps=[
+   const allStrip=kinds.size===1&&kinds.has('strip');
+   const steps=allStrip?[
     includeCard.checked?'1. Print the card pages in this kit. Fold at the center.':'1. Print the main card separately. Fold it at the center.',
     '2. Cut out each numbered artwork piece and its matching strip.',
     '3. Score the three dashed lines. Fold the strip to make four faces.',
@@ -425,45 +453,82 @@
     '    Start with the back layer. Space the mounts along the spine.',
     '7. Before gluing, dry-fit each piece and close the card completely.',
     '    Shift or trim pieces if they cover the writing or hit an edge.'
+   ]:[
+    includeCard.checked?'1. Print the included card pages and fold at the center.':'1. Print your card separately and fold at the center.',
+    '2. Each numbered cutout has a matching mount template and type.',
+    '3. Read the illustrated instructions for each mechanism in this kit.',
+    '4. Use cardstock for V-fold backings; use light paper for springs.',
+    '5. Mark the indicated mounting positions from the top and spine.',
+    '6. Assemble back layers first. Use removable tape while testing.',
+    '7. Close and open slowly to check clearance; adjust before gluing.',
+    '8. Let glue dry fully. Trim an oversized cutout if it catches.',
+    '    Solid outlines are cuts; dashed lines are scores or folds.'
    ];steps.forEach((s,i)=>label(c,s,m,184+i*29,19));
-   // Top-view geometry, four equal hinged faces.
+   // Show the legacy diagram only when all pieces use that mechanism.
+   if(allStrip){
    const cx=148,cy=530,side=105;
    c.strokeStyle='#183e48';c.lineWidth=4;c.beginPath();c.moveTo(cx,cy-35);c.lineTo(cx,cy+side+36);c.lineTo(cx+side+51,cy+side+36);c.stroke();
    c.strokeStyle='#a87839';c.lineWidth=8;c.strokeRect(cx+4,cy+36,side,side-4);
    label(c,'A',cx-25,cy+100,18);label(c,'B',cx+45,cy+side+63,18);
    label(c,'ART',cx+34,cy+22,18);label(c,'Free face',cx+side+17,cy+94,16);
    label(c,'Top view of a 90° card',m,cy+side+92,17);
-   const mock=P.fromProject({...project,settings:{...project.settings,paper:project.stencilName?paper.value:project.settings.paper,fold:project.stencilName?foldPick.value:project.settings.fold}},id,(id,f)=>faceImgs.get(id+'|'+(f||'none')));mock.paperTextures=P.prepare(layers,imgs);
+   }else{
+    const mw=W*.40,leaf=mw/2,mh=leaf*cr,px=m,py=500,center=px+leaf;
+    P.mountPrint.rect(c,px,py,mw,mh,'#faf6eb');P.mountPrint.line(c,[center,py],[center,py+mh],true);
+    infos.forEach((info,i)=>{
+     const p=info.plan,l=layers[i],Y=py+(cr/2-(p?.y??clamp((.5-l.y)*cr*.75,-cr/2+.035,cr/2-.035)))*leaf;
+     const X=p?.type==='spring'?center+(p.side==='left'?-1:1)*p.x*leaf:p?.type==='vfold'?center:center+clamp(l.x+.045,-.94,.94)*leaf;
+     if(info.mount==='vfold'){const d=p.w/2*Math.SQRT1_2*leaf;P.mountPrint.line(c,[X,Y],[X-d,Y-d],false,'#b68b45',3);P.mountPrint.line(c,[X,Y],[X+d,Y-d],false,'#b68b45',3)}
+     else if(info.mount==='spring')P.mountPrint.rect(c,X-p.spring*leaf/2,Y-p.spring*leaf/2,p.spring*leaf,p.spring*leaf,'#d6e8e4');
+     c.save();c.fillStyle='#006676';c.beginPath();c.arc(X,Y,9,0,Math.PI*2);c.fill();c.fillStyle='#fff';c.textAlign='center';c.font='bold 11px Arial';c.fillText(i+1,X,Y+4);c.restore()
+    });
+    label(c,'Placement map (not actual size)',m,py+mh+22,14);
+   }
+   const mock=P.fromProject({...project,settings:{...project.settings,paper:project.stencilName?paper.value:project.settings.paper,fold:project.stencilName?foldPick.value:project.settings.fold}},id,(id,f)=>faceImgs.get(id+'|'+(f||'none')));mock.paperTextures=P.prepare(layers.map((l,i)=>infos[i].plan?{...l,size:infos[i].plan.w/.83}:l),imgs);
    const pic=canvas(700,525);P.frame(pic.getContext('2d'),mock,id,6);
    c.drawImage(pic,W*.47,490,W*.49,W*.49*.75);
    label(c,'Assembly preview',W*.54,795,17);
    label(c,'Size check',m,H-128,18);c.fillStyle='#173e48';c.fillRect(m,H-108,100,3);label(c,'1 inch',m+114,H-100,16);
    label(c,'Oversize digital layers are scaled to fit; dry-fit before gluing.',m,H-78,16);
+   if(kinds.has('vfold'))P.mountPrint.vGuide(page('Edge-anchored V-fold','Two page anchors · art folds at the center'),W,H);
+   if(kinds.has('spring'))P.mountPrint.springGuide(page('Make a paper spring','One page anchor · two interleaved strips'),W,H);
+   if(kinds.has('strip')&&!allStrip)P.mountPrint.legacyGuide(page('Original strip mount','Four-panel support'),W,H);
    let a=null,y=170,pageNo=1;
-   function next(){a=page('Cut-out pieces '+pageNo++,'Numbered art and mount strips go together.');y=167}
+   function next(){a=page('Cut-out pieces '+pageNo++,'Pair each numbered artwork with its supports.');y=167}
    for(const [i,l] of layers.entries()){
-    const art=P.art[l.piece],img=imgs.get(l.photoId),ratio=l.piece==='drawn'?l.ratio:art?art.h/art.w:img?clamp(img.height/img.width,.4,1.65):1;
-    // Cut-outs scale with the selected folded card. Cap their height to the available page.
-    const aw=Math.min(l.size*.83*front.w*100,front.w*94,(front.h-.6)*100/ratio, W-2*m-6, (H-435)/ratio);
-    const ah=aw*ratio,depth=clamp(l.depth*front.w*100,36,Math.min(105,(W-2*m-16)/4)), stripW=depth*4,sh=60;
-    const rowH=ah+sh+92;
+    const {art,img,ratio,mount,aw,ah,depth,rowH,plan}=infos[i];
     if(!a||y+rowH>H-90)next();
     label(a,(i+1)+'. '+(art?.title||(l.piece==='drawn'?l.label||'Drawn shape':KS.photos.meta.get(l.photoId)?.name||'Personal photo')),m,y+18,19);
-    label(a,'Artwork '+(aw/100).toFixed(2)+' in wide',m,y+41,15);
-    const x=m+(W-2*m-aw)/2;
-    P.drawPiece(a,l.piece,x,y+51,aw,{image:img,shape:l.shape,outline:outline.checked,cut:true,layer:l});
-    const sx=(W-stripW)/2,sy=y+ah+61;
-    a.strokeStyle='#1a353d';a.lineWidth=1.25;a.strokeRect(sx,sy,stripW,sh);
-    for(let j=0;j<4;j++){
-     if(j===0||j===3){a.fillStyle='#e7eee9';a.fillRect(sx+j*depth+1,sy+1,depth-2,sh-2)}
-     if(j>0){a.setLineDash([5,4]);a.beginPath();a.moveTo(sx+j*depth,sy);a.lineTo(sx+j*depth,sy+sh);a.stroke();a.setLineDash([])}
-     a.save();a.translate(sx+j*depth+depth/2,sy+sh/2);a.font='12px Arial';a.fillStyle='#183e48';a.textAlign='center';a.textBaseline='middle';a.fillText(['GLUE A','ART','FREE','GLUE B'][j],0,0,depth-4);a.restore();
+    label(a,'Artwork '+(aw/100).toFixed(2)+' in wide · '+P.mounts[mount].label,m,y+41,15);
+    const x=m+(W-2*m-aw)/2,artY=y+56;
+    P.drawPiece(a,l.piece,x,artY,aw,{image:img,shape:l.shape,outline:outline.checked,cut:true,layer:l});
+    if(mount==='vfold'){
+     // Ticks outside the silhouette indicate the center crease without printing a line over artwork.
+     P.mountPrint.line(a,[x+aw/2,artY-7],[x+aw/2,artY-1],true);
+     P.mountPrint.line(a,[x+aw/2,artY+ah+1],[x+aw/2,artY+ah+8],true);
+     const sy=artY+ah+26,rail=plan.rail*fw,tab=plan.tab*fw;
+     P.mountPrint.vTemplate(a,x,sy,aw,rail,tab);
+     label(a,'#'+(i+1)+' Backing: align center score with art; fold out both glue tabs.',m,sy+rail+tab+21,14);
+     label(a,'Spine point: '+((cr/2-plan.y)*front.w).toFixed(2)+' in from top · hinges 45° toward top',m,sy+rail+tab+39,14);
+    }else if(mount==='spring'){
+     const sy=artY+ah+22,s=plan.spring*fw,length=plan.length*fw;
+     P.mountPrint.springTemplate(a,(W-length)/2,sy,s);
+     label(a,'#'+(i+1)+' A + B: '+(length/100).toFixed(2)+' × '+(s/100).toFixed(2)+' in each. Print on thin paper.',m,sy+2*s+33,14);
+     label(a,'Base center: '+plan.side+' page · '+(plan.x*front.w).toFixed(2)+' in from spine · '+((cr/2-plan.y)*front.w).toFixed(2)+' in from top',m,sy+2*s+51,14);
+    }else{
+     const stripW=depth*4,sh=60,sx=(W-stripW)/2,sy=y+ah+65;
+     a.strokeStyle='#1a353d';a.lineWidth=1.25;a.strokeRect(sx,sy,stripW,sh);
+     for(let j=0;j<4;j++){
+      if(j===0||j===3){a.fillStyle='#e7eee9';a.fillRect(sx+j*depth+1,sy+1,depth-2,sh-2)}
+      if(j>0){a.setLineDash([5,4]);a.beginPath();a.moveTo(sx+j*depth,sy);a.lineTo(sx+j*depth,sy+sh);a.stroke();a.setLineDash([])}
+      a.save();a.translate(sx+j*depth+depth/2,sy+sh/2);a.font='12px Arial';a.fillStyle='#183e48';a.textAlign='center';a.textBaseline='middle';a.fillText(['GLUE A','ART','FREE','GLUE B'][j],0,0,depth-4);a.restore();
+     }
     }
     y+=rowH+11
    }
    sheets.forEach((p,i)=>{const fig=el('figure',{},p.c,el('figcaption',{},'Page '+(i+1)+' / '+sheets.length));preview.append(fig)})
   }
-  outline.onchange=draw;includeCard.onchange=draw;paper.onchange=draw;
+  outline.onchange=draw;includeCard.onchange=draw;paper.onchange=draw;kitMount.onchange=draw;
   const foldPick=el('select',{'aria-label':'Card fold size'},el('option',{value:'half'},'Half-fold'),el('option',{value:'quarter'},'Quarter-fold'));
   foldPick.value=project.settings.fold||'half';
   foldPick.onchange=()=>{const b=KS.build({...project,settings:{...project.settings,fold:foldPick.value,paper:paper.value}});front=b.byKey.front;draw()};
@@ -474,7 +539,7 @@
     share([new File([KS.pdf.make(result)],(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60)||'keepsake')+'-kit.pdf',{type:'application/pdf'})]);
    }catch(e){toast(e.message)}finally{save.disabled=false}
   },'primary wide');
-  body.append(head('Paper pop-up kit',closeModal),el('div',{class:'btn-row'},el('label',{class:'studio-field'},'Cutout sheet size',paper),project.stencilName?el('label',{class:'studio-field'},'Card fold',foldPick):null,el('label',{},outline,' Outline only')),el('label',{class:'template-option'},includeCard,' Include printed card pages in PDF'),hint('Custom kit · '+layers.length+' paper '+(layers.length===1?'layer':'layers')+' using the artwork, cut shapes and dimensions from your design.'),preview,save,project.stencilName?null:btn('Save to My stencils',()=>KS.workbench.saveStencilCopy({name:title,base:id,layers:JSON.parse(JSON.stringify(layers))},()=>kit({S,openModal,closeModal,share,toast})),'wide'),btn('Share editable stencil file',()=>KS.workbench.exportDesign('stencil',{id:KS.portable.uid('s'),name:title,base:id,layers:JSON.parse(JSON.stringify(layers)),updated:Date.now()},()=>kit({S,openModal,closeModal,share,toast})),'wide'),hint('Includes a folding guide and numbered pieces with matching mount strips. Swipe through the pages to inspect them. Print at 100% (actual size) using each page’s indicated paper size. The mount is a starting point; dry-fit before attaching.'));
+  body.append(head('Paper pop-up kit',closeModal),el('div',{class:'btn-row'},el('label',{class:'studio-field'},'Cutout sheet size',paper),project.stencilName?el('label',{class:'studio-field'},'Card fold',foldPick):null,el('label',{},outline,' Outline only')),el('label',{class:'template-option'},includeCard,' Include printed card pages in PDF'),el('label',{class:'studio-field'},'Paper mounting mechanism',kitMount),mountSummary,hint('Choose a different mount for this kit without changing your saved card. To change the digital animation, set the mount in Designer.'),hint('Custom kit · '+layers.length+' paper '+(layers.length===1?'layer':'layers')+' using the artwork, cut shapes and dimensions from your design.'),preview,save,project.stencilName?null:btn('Save to My stencils',()=>KS.workbench.saveStencilCopy({name:title,base:id,layers:JSON.parse(JSON.stringify(layers))},()=>kit({S,openModal,closeModal,share,toast})),'wide'),btn('Share editable stencil file',()=>KS.workbench.exportDesign('stencil',{id:KS.portable.uid('s'),name:title,base:id,layers:JSON.parse(JSON.stringify(layers)),updated:Date.now()},()=>kit({S,openModal,closeModal,share,toast})),'wide'),hint('Includes illustrated instructions and numbered artwork with matching cut-and-fold supports. Swipe through the pages to inspect them. Print at 100% (actual size) using each page’s indicated paper size. The mount is a starting point; dry-fit before attaching.'));
   draw();openModal(body)
  }
  KS.designer={gallery,edit,kit};

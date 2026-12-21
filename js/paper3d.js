@@ -81,7 +81,8 @@
  // A continuous book-space fold: each artwork half folds around its center,
  // with every point remaining in the angular gap between the two leaves.
  // The fully open coordinates are unchanged for existing designs.
- function layerGeometry(l,ratio,e){
+ function layerGeometry(l,ratio,e,seconds=6){
+   const extra=P.mountGeometry(l,ratio,e,seconds);if(extra)return extra;
    const ww=l.size*.83,hh=ww*l.tex.height/l.tex.width,x=l.x+.045;
    const y=clamp((.5-l.y)*ratio*.75-.035-(l.depth-.18)*.23,-ratio/2+.035,ratio/2-.035);
    const z=.035+l.depth*.11,fold=l.piece==='photo'||l.piece==='drawn'?0:.038;
@@ -154,10 +155,11 @@
      if(e>0.0001){
       const sprites=p.paperTextures||[];
       for(let i=0;i<sprites.length;i++){
-       const l=sprites[i],g=layerGeometry(l,ratio,e);
-       quad(g.tab,blank,rgb(226,212,182),undefined,i);
+       const l=sprites[i],g=layerGeometry(l,ratio,e,opts.openFraction==null?t:6);
+       if(g.supports)for(const m of g.supports)quad(m.pts,blank,rgb(...m.color),undefined,i);
+       else quad(g.tab,blank,rgb(226,212,182),undefined,i);
        quad(g.faces[0],l.tex,[1,1,1],[[0,0],[.5,0],[.5,1],[0,1]],i);
-       quad(g.faces[1],l.tex,[.91,.93,.92],[[.5,0],[1,0],[1,1],[.5,1]],i);
+       quad(g.faces[1],l.tex,P.mountType(l)==='spring'?[1,1,1]:[.91,.93,.92],[[.5,0],[1,0],[1,1],[.5,1]],i);
       }
      }
    }else if(p.back){

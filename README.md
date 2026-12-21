@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 8.0 · Always distribute this project as `keepsake.zip`.
+Release 8.1 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -157,3 +157,12 @@ Decorate → Border style offers 12 new patterns and eight new presets. Free bor
 - Import more than six source files from My stencils: the first six are active; additional files wait in a queue. Save the current named assets before loading the next image batch. Clear a name if you want to skip an unwanted piece. The card designer still limits active source files to six.
 - **My assets** is available on Home and in My stencils. Search by name, select transparent cutouts or photos, create a pack from existing assets without duplicating them, or edit and slice more artwork. Packs can be exported, printed, reused and backed up with the rest of the local library.
 - Import processing and storage remain on-device. The browser's storage capacity still applies; use full backups regularly.
+
+
+## Release 8.1 — Edge-anchored V-folds and paper springs
+
+- In **Designer**, select any layer and choose **Mount mechanism**. The original four-panel strip remains the default for backward-compatible placement. **Edge-anchored V-fold** adds two mirrored glue tabs, one per card page, and a low two-wing backing. The artwork folds at its center and rises as the card opens. The anchored center must lie on the spine, so the left/right slider is disabled for this mechanism; move it up/down the spine with Back/front. Adjust width and glue-tab depth. **Paper spring** adds an interleaved-paper accordion beneath a light, uncreased cutout on either page; adjust its width and placement. It rises above the page rather than standing vertically. **Apply mount to all layers** changes the whole design at once.
+- The artwork importer can set the mount for new cutouts and stencil packs. Slicing an existing photo layer starts with that layer's mechanism. Saved cards, stencils, backup files and supported digital sharing preserve the per-layer mechanism. Older files with no mount setting retain the original strip.
+- **Paper kit** uses individual layer choices, or temporarily overrides them with one style for all pieces. The PDF contains the matching numbered cutting patterns, a measured mounting position, illustrated assembly instructions for each mechanism used, and a scale reference. V-fold guides show the center crease, 45° placement, two glue tabs and lower backing. Spring guides include two measured equal strips, alternating fold steps and glue locations. Reprint or trace spring strips on lightweight paper if the art is printed on cardstock. Printing still uses 100% / actual size.
+- New mounts are fitted to the closed card's dimensions; the printable kit may further scale large art to fit the sheet. Test-fit using removable tape before permanent glue, and test spring stiffness and multiple-layer clearance. The digital V-fold uses rigid symmetric wing geometry. The spring is a visual approximation; paper stiffness, material thickness, collision clearance, adhesive strength, and assembly have not been physically tested.
+- Craft references: [BMCC Makerspace — Paper Pop-Ups Workshop](https://openlab.bmcc.cuny.edu/makerspace/popups/) and [Sam Noble Museum — Make a Paper Spring](https://samnoblemuseum.ou.edu/wp-content/uploads/2021/04/sis_springs.pdf#page=3). The app uses its own templates and diagrams.
