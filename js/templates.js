@@ -378,6 +378,14 @@
   KS.decorMotifs=[['none','None'],['stars','Stars'],['hearts','Hearts'],['leaves','Leaf sprigs'],['snowflakes','Snowflakes'],['dots','Confetti'],['diamonds','Diamonds']];
   KS.decorPlacements=[['corners','Four corners'],['edges','Around the edges'],['top-bottom','Top & bottom'],['scatter','Scattered edge accents']];
   KS.decorDefault={frame:'none',motif:'none',placement:'corners',color:'#b68b43',accent:'#29705c',width:1,inset:5,scale:4,bg:null};
+  // Border geometry is normalized to each individual card panel. Older saved
+  // projects retain their original fit, compositing and full-panel geometry.
+  KS.borderFrameDefaults={w:100,h:100,x:0,y:0};
+  KS.borderImageDefaults={...KS.borderFrameDefaults,thickness:100,left:100,right:100,top:100,bottom:100,bandX:23,bandY:23,fit:'original',layer:'original'};
+  KS.borderImageLayout=v=>({...KS.borderImageDefaults,...(v||{})});
+  KS.borderFrameLayout=v=>({...KS.borderFrameDefaults,...(v||{})});
+  KS.borderImageFit=(p,v)=>v?.fit&&v.fit!=='original'?v.fit:p?.fit==='contain'?'contain':'stretch';
+  KS.borderImageLayer=(p,v)=>v?.layer&&v.layer!=='original'?v.layer:p?.fit==='contain'?'behind':'over';
   KS.decorPanelBounds=(sf,key)=>sf.key==='inside'?{x:key==='inside-right'?sf.w/2:0,y:0,w:sf.w/2,h:sf.h}:{x:0,y:0,w:sf.w,h:sf.h};
   KS.decorKeys=sf=>sf.key==='inside'?['inside-left','inside-right']:[sf.key];
   KS.isTemplateVisible=(sf,el,settings)=>{
@@ -395,7 +403,7 @@
       const cfg=settings.cardDecor?.[key];if(!cfg)continue;
       const d={...KS.decorDefault,...cfg},bounds=KS.decorPanelBounds(sf,key);
       const photo=c['border-'+key]?.photo;
-      if(photo?.id)(photo.fit==='contain'?paperBorders:borders).push({type:'photo',...bounds,photo,customDecoration:true,borderImage:true});
+      if(photo?.id)(KS.borderImageLayer(photo,d.imageLayout)==='behind'?paperBorders:borders).push({type:'photo',...bounds,photo,customDecoration:true,borderImage:true,imageLayout:d.imageLayout});
       if(d.bg)backgrounds.push(R(bounds.x,bounds.y,bounds.w,bounds.h,{fill:d.bg,customDecoration:true}));
       if(d.frame!=='none'||d.motif!=='none')borders.push({type:'cardDecor',...bounds,decoration:d,customDecoration:true});
     }

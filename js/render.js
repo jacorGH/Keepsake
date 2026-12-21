@@ -282,13 +282,53 @@
     ctx.restore()
   }
 
+  // Nine-slice the complete image. The inner writing area expands or contracts
+  // independently of the outer footprint. Original pixels are never replaced.
+  // With all edge thickness values at 100%, use a single unchanged drawImage.
+  function borderGeometry(w,h,iw,ih,photo,layout){
+    const d=KS.borderImageLayout(layout),fit=KS.borderImageFit(photo,d);
+    const scale=Math.min(w/iw,h/ih);
+    const bw=(fit==='contain'?iw*scale:w)*d.w/100,bh=(fit==='contain'?ih*scale:h)*d.h/100;
+    const x=(w*d.x/100)-bw/2,y=(h*d.y/100)-bh/2;
+    const ax=Math.max(1,Math.min(iw/2-.5,Math.round(iw*d.bandX/100))),ay=Math.max(1,Math.min(ih/2-.5,Math.round(ih*d.bandY/100)));
+    const sx=[0,ax,iw-ax,iw],sy=[0,ay,ih-ay,ih];
+    function target(n,portion,a,b){
+      let l=portion*n*d.thickness/100*a/100,r=portion*n*d.thickness/100*b/100;
+      const k=Math.min(1,n*.90/(l+r));l*=k;r*=k;
+      return [0,l,n-r,n]
+    }
+    const dx=target(bw,ax/iw,d.left,d.right),dy=target(bh,ay/ih,d.top,d.bottom);
+    return {x,y,w:bw,h:bh,sx,sy,dx,dy,warped:[d.left,d.right,d.top,d.bottom,d.thickness].some(v=>v!==100),
+      inner:{x:x+dx[1],y:y+dy[1],w:dx[2]-dx[1],h:dy[2]-dy[1]}}
+  }
+  KS.borderImageGeometry=borderGeometry;
+  function drawBorderImage(ctx,w,h,el,o){
+    const img=o.getImage(el.photo.id,el.photo.filter||'none');if(!img||!img.width||!img.height)return;
+    const g=borderGeometry(w,h,img.width,img.height,el.photo,el.imageLayout);
+    ctx.save();ctx.beginPath();ctx.rect(-w/2,-h/2,w,h);ctx.clip();
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    if(!g.warped||img.width<3||img.height<3){ctx.drawImage(img,g.x,g.y,g.w,g.h);ctx.restore();return}
+    for(let j=0;j<3;j++)for(let i=0;i<3;i++){
+      const sw=g.sx[i+1]-g.sx[i],sh=g.sy[j+1]-g.sy[j],dw=g.dx[i+1]-g.dx[i],dh=g.dy[j+1]-g.dy[j];
+      if(sw>0&&sh>0&&dw>0&&dh>0)ctx.drawImage(img,g.sx[i],g.sy[j],sw,sh,g.x+g.dx[i],g.y+g.dy[j],dw,dh)
+    }
+    ctx.restore()
+  }
+  function drawVectorBorder(ctx,w,h,d){
+    const q=KS.borderFrameLayout(d.frameLayout);
+    ctx.save();ctx.beginPath();ctx.rect(-w/2,-h/2,w,h);ctx.clip();
+    ctx.translate(w*q.x/100,h*q.y/100);
+    cardDecoration(ctx,w*q.w/100,h*q.h/100,d);
+    ctx.restore()
+  }
+
   function drawEl(ctx, el, s, o) {
     ctx.save();
     ctx.translate((el.x + el.w / 2) * s, (el.y + el.h / 2) * s);
     if (el.rot) ctx.rotate((el.rot * Math.PI) / 180);
     const w = el.w * s, h = el.h * s;
-    if(el.borderImage){if(el.photo.fit==='contain')drawPhoto(ctx,el,s,o);else{const img=o.getImage(el.photo.id,'none');if(img)ctx.drawImage(img,-w/2,-h/2,w,h)}}
-    else if(el.type==='cardDecor')cardDecoration(ctx,w,h,el.decoration);
+    if(el.borderImage)drawBorderImage(ctx,w,h,el,o);
+    else if(el.type==='cardDecor')drawVectorBorder(ctx,w,h,el.decoration);
     else if(el.type==='insideArt'&&KS.paper?.isClassic(el.effect)){
       KS.paper.decor(ctx,w,h,el.effect,true);
     }else if(el.type==='insideArt'){

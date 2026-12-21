@@ -39,6 +39,14 @@
  }
  const layers=v=>{valid(Array.isArray(v)&&v.length>=1&&v.length<=6,'A stencil needs 1–6 layers.');return v.map(layer)};
  const oneOf=(v,values)=>values.includes(v);
+ function borderLayout(v,image=false){
+  valid(goodObj(v),'Invalid border placement.');
+  const d=image?KS.borderImageLayout(v):KS.borderFrameLayout(v),out={};
+  const fields={w:[20,180],h:[20,180],x:[-50,50],y:[-50,50],...(image?{thickness:[25,180],left:[25,180],right:[25,180],top:[25,180],bottom:[25,180],bandX:[8,42],bandY:[8,42]}:{})};
+  for(const [key,[lo,hi]] of Object.entries(fields)){valid(num(d[key],lo,hi),'Invalid border '+key+' setting.');out[key]=d[key]}
+  if(image){valid(['original','contain','stretch'].includes(d.fit)&&['original','behind','over'].includes(d.layer),'Invalid border fit or layer.');out.fit=d.fit;out.layer=d.layer}
+  return out
+ }
  function presentationSettings(type,s){
   const out={};
   if(s.templateHidden!=null){
@@ -52,7 +60,7 @@
     valid(own(KS.cardDecorPanels,key)&&goodObj(v)&&(type==='card'||!key.startsWith('inside-')),'Invalid decoration panel.');
     const d={...KS.decorDefault,...v};
     valid(KS.decorFrames.some(([k])=>k===d.frame)&&KS.decorMotifs.some(([k])=>k===d.motif)&&KS.decorPlacements.some(([k])=>k===d.placement)&&color(d.color)&&color(d.accent)&&(d.bg==null||color(d.bg))&&num(d.width,.5,3)&&num(d.inset,2,14)&&num(d.scale,1.5,9),'Invalid border or accent style.');
-    out.cardDecor[key]={frame:d.frame,motif:d.motif,placement:d.placement,color:d.color,accent:d.accent,width:d.width,inset:d.inset,scale:d.scale,bg:d.bg}
+    out.cardDecor[key]={frame:d.frame,motif:d.motif,placement:d.placement,color:d.color,accent:d.accent,width:d.width,inset:d.inset,scale:d.scale,bg:d.bg,...(d.imageLayout!=null?{imageLayout:borderLayout(d.imageLayout,true)}:{}),...(d.frameLayout!=null?{frameLayout:borderLayout(d.frameLayout)}:{})}
    }
   }
   return out
@@ -140,6 +148,7 @@
    if(a.fit!=null){valid(['contain','cover'].includes(a.fit));artwork.fit=a.fit}
    if(a.inset!=null){valid([0,.125,.25].includes(a.inset));artwork.inset=a.inset}
    for(const [k,id] of Object.entries(a.panels||{})){valid(own(KS.cardDecorPanels,k)&&artwork.borders.includes(id),'Invalid border assignment.');artwork.panels[k]=id}
+   if(a.borderLayouts!=null){valid(goodObj(a.borderLayouts),'Invalid border layouts.');artwork.borderLayouts={};for(const [k,v] of Object.entries(a.borderLayouts)){valid(own(KS.cardDecorPanels,k),'Invalid border panel.');artwork.borderLayouts[k]=borderLayout(v,true)}}
   }
   const ls=Array.isArray(v.layers)&&v.layers.length===0&&artwork&&(artwork.cover||artwork.borders.length)?[]:layers(v.layers);
   return {id:v.id,name:safeName(v.name),base:v.base,layers:ls,...(artwork?{artwork}:{}),updated:num(v.updated,0,1e14)?v.updated:Date.now()}

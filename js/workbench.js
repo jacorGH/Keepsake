@@ -84,7 +84,7 @@ KS.workbenchInit=({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,ope
    if(a.panels?.['inside-right'])pr.content['inside-msg'].box={fx:.59,fy:.17,fw:.32,fh:.66,rot:0};
    if(a.panels?.back)pr.content['back-text']={box:{fx:.18,fy:.70,fw:.64,fh:.13,rot:0}};
    for(const [panel,id] of Object.entries(a.panels||{})){
-    pr.settings.cardDecor??={};pr.settings.cardDecor[panel]={...KS.decorDefault};pr.content['border-'+panel]={photo:photo(id)}
+    pr.settings.cardDecor??={};pr.settings.cardDecor[panel]={...KS.decorDefault,...(a.borderLayouts?.[panel]?{imageLayout:Q.clone(a.borderLayouts[panel])}:{})};pr.content['border-'+panel]={photo:photo(id)}
    }
   }
   return pr
@@ -156,9 +156,9 @@ KS.workbenchInit=({S,h,btn,openModal,closeModal,toast,share,saveNow,showHome,ope
   }catch(e){status.textContent=e.message}
  }
  function fromCard(pr){
-  const cover=pr.content['front-cover']?.photo||pr.content['front-photo']?.photo,panels={};
-  for(const k of Object.keys(KS.cardDecorPanels)){const id=pr.content['border-'+k]?.photo?.id;if(id&&KS.photos.has(id))panels[k]=id}
-  return {name:(pr.name+' set').slice(0,120),base:P.isClassic(pr.settings.effect)?pr.settings.effect:'custom',layers:Q.clone(P.isClassic(pr.settings.effect)?P.layersFor(pr.settings.effect,pr.settings):[]),artwork:{...(cover?.id&&KS.photos.has(cover.id)?{cover:cover.id,fit:cover.fit||'contain',inset:pr.settings.coverInset||0}:{}),borders:[...new Set(Object.values(panels))],panels}}
+  const cover=pr.content['front-cover']?.photo||pr.content['front-photo']?.photo,panels={},borderLayouts={};
+  for(const k of Object.keys(KS.cardDecorPanels)){const p=pr.content['border-'+k]?.photo,id=p?.id;if(id&&KS.photos.has(id)){panels[k]=id;const layout=pr.settings.cardDecor?.[k]?.imageLayout;borderLayouts[k]={...KS.borderImageLayout(layout),fit:KS.borderImageFit(p,layout),layer:KS.borderImageLayer(p,layout)}}}
+  return {name:(pr.name+' set').slice(0,120),base:P.isClassic(pr.settings.effect)?pr.settings.effect:'custom',layers:Q.clone(P.isClassic(pr.settings.effect)?P.layersFor(pr.settings.effect,pr.settings):[]),artwork:{...(cover?.id&&KS.photos.has(cover.id)?{cover:cover.id,fit:cover.fit||'contain',inset:pr.settings.coverInset||0}:{}),borders:[...new Set(Object.values(panels))],panels,borderLayouts}}
  }
  function artworkEditor(record=null,back=stencils,examples=false){
   const st=record?Q.clone(record):{name:'New artwork set',base:'custom',layers:[]},a=st.artwork||{borders:[],panels:{}};

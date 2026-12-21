@@ -239,7 +239,8 @@
     const se = selEl();
     if (movable(se)) drawHandles(se);
   }
-  KS.photos.onload = () => { requestRender(); };
+  let decorationPreviewRefresh=null;
+  KS.photos.onload = () => { requestRender(); decorationPreviewRefresh?.(); };
 
   function toSurface(e) {
     const r = canvas.getBoundingClientRect();
@@ -791,8 +792,8 @@
   function removeTemplateItem(el){
     pushHistory();toggleTemplateKey(curSurf().key+':'+el.role,true);S.sel=null;changed(true);toast('Template item removed. Restore it in Template elements.')
   }
-  function surfacePreview(cv,sf,bounds=null){
-    const r=bounds||{x:0,y:0,w:sf.w,h:sf.h},scale=Math.min(560/r.w,370/r.h);
+  function surfacePreview(cv,sf,bounds=null,density=1){
+    const r=bounds||{x:0,y:0,w:sf.w,h:sf.h},scale=Math.min(560/r.w,370/r.h)*density;
     cv.width=Math.max(1,Math.round(r.w*scale));cv.height=Math.max(1,Math.round(r.h*scale));
     const c=cv.getContext('2d');c.translate(-r.x*scale,-r.y*scale);KS.drawSurface(c,sf,scale,{preview:false,getImage:(id,f)=>KS.photos.get(id,f)})
   }
@@ -843,8 +844,13 @@
     const panels=S.built.surfaces.flatMap(sf=>KS.decorKeys(sf));
     let panel=curSurf().key==='inside'?'inside-left':curSurf().key;
     const draft=JSON.parse(JSON.stringify(S.project.settings.cardDecor||{}));
-    const preview=h('canvas',{class:'card-style-preview'}),tabs=h('div',{class:'chips style-tabs'}),controls=h('div',{class:'decor-controls'});
+    const preview=h('canvas',{class:'card-style-preview','aria-label':'Live border preview. Drag to move the border.',tabindex:0}),tabs=h('div',{class:'chips style-tabs'}),controls=h('div',{class:'decor-controls'});
     const borders={...S.project.content};
+    let drag=null,dragTarget='imageLayout',linked={imageLayout:true,frameLayout:true},liveMap={};
+    const guide=h('input',{type:'checkbox','aria-label':'Writing-area guide',onchange:()=>repaint()});
+    const dragChoice=h('select',{'aria-label':'Drag moves',onchange:e=>{dragTarget=e.target.value}},h('option',{value:'imageLayout'},'Move image border'),h('option',{value:'frameLayout'},'Move built-in frame'));
+    const guideRow=h('div',{class:'border-preview-tools'},h('label',null,guide,' Writing-area guide'),dragChoice);
+
     const presets={
       'Christmas garland':{frame:'pine',color:'#245a43',accent:'#bd3036',bg:'#fffbef'},
       'Peppermint':{frame:'candy',color:'#b92c39',accent:'#277459'},
@@ -864,48 +870,120 @@
     };
     const surfaceKey=()=>panel.startsWith('inside-')?'inside':panel;
     const current=()=>({...KS.decorDefault,...draft[panel]});
+    const roleFor=()=> 'border-'+panel;
+    const layoutFor=kind=>kind==='imageLayout'?KS.borderImageLayout(current().imageLayout):KS.borderFrameLayout(current().frameLayout);
     function repaint(){
       const b=KS.build({...S.project,content:borders,settings:{...S.project.settings,cardDecor:draft,coverOverlays:panel==='front'||S.project.settings.coverOverlays}}),sf=b.byKey[surfaceKey()];
-      if(sf)surfacePreview(preview,sf,KS.decorPanelBounds(sf,panel));
+      if(!sf)return;
+      surfacePreview(preview,sf,KS.decorPanelBounds(sf,panel),2);
+      const photo=borders[roleFor()]?.photo,meta=photo&&KS.photos.meta.get(photo.id);
+      if(guide.checked && meta?.w && meta?.h){
+        const g=KS.borderImageGeometry(preview.width,preview.height,meta.w,meta.h,photo,layoutFor('imageLayout')).inner,c=preview.getContext('2d');
+        c.setTransform(1,0,0,1,0,0);c.save();c.translate(preview.width/2,preview.height/2);c.setLineDash([10,8]);c.lineWidth=3;c.strokeStyle='#006575';c.strokeRect(g.x,g.y,g.w,g.h);c.restore();
+      }
     }
     function change(k,v){draft[panel]={...current(),[k]:v};repaint()}
+    function setLayout(kind,patch){
+      const d={...layoutFor(kind),...patch};
+      draft[panel]={...current(),[kind]:d};
+      for(const [k,{r,val}] of Object.entries(liveMap[kind]||{})){r.value=d[k];val.textContent=d[k]+'%'}
+      repaint()
+    }
+    function move(kind,x,y){setLayout(kind,{x:Math.round(clamp(x,-50,50)),y:Math.round(clamp(y,-50,50))})}
+    preview.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary){if(drag)drag.blocked=true;return}
+      if(e.button!==0||dragChoice.hidden)return;
+      const q=layoutFor(dragTarget),r=preview.getBoundingClientRect();
+      drag={id:e.pointerId,kind:dragTarget,x:q.x,y:q.y,cx:e.clientX,cy:e.clientY,w:r.width,h:r.height};
+      preview.setPointerCapture(e.pointerId);e.preventDefault()
+    });
+    preview.addEventListener('pointermove',e=>{
+      if(!drag||drag.blocked||drag.id!==e.pointerId)return;
+      move(drag.kind,drag.x+(e.clientX-drag.cx)/drag.w*100,drag.y+(e.clientY-drag.cy)/drag.h*100);e.preventDefault()
+    });
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])preview.addEventListener(ev,e=>{if(drag?.id===e.pointerId)drag=null});
+    preview.addEventListener('keydown',e=>{
+      if(dragChoice.hidden||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+      e.preventDefault();const q=layoutFor(dragTarget),n=e.shiftKey?5:1;
+      move(dragTarget,q.x+(e.key==='ArrowRight'?n:e.key==='ArrowLeft'?-n:0),q.y+(e.key==='ArrowDown'?n:e.key==='ArrowUp'?-n:0))
+    });
+    function geometryPanel(kind,photo){
+      const image=kind==='imageLayout',q=layoutFor(kind),map=liveMap[kind]={};
+      function slider(label,k,min,max,aria=label){
+        const val=h('span',{class:'val'},q[k]+'%'),r=h('input',{type:'range','aria-label':aria,min,max,step:1,value:q[k],oninput:e=>{
+          const value=+e.target.value,patch={[k]:value},old=layoutFor(kind);
+          if(linked[kind]&&(k==='w'||k==='h')){const other=k==='w'?'h':'w';patch[other]=Math.round(clamp(old[other]*value/old[k],20,180))}
+          setLayout(kind,patch)
+        }});
+        map[k]={r,val};return h('label',{class:'studio-field'},h('span',null,label,val),r)
+      }
+      function select(label,k,options,value){
+        const n=h('select',{'aria-label':label,onchange:e=>setLayout(kind,{[k]:e.target.value})},options.map(([v,l])=>h('option',{value:v},l)));n.value=value;return h('label',{class:'studio-field'},h('span',null,label),n)
+      }
+      const link=h('input',{type:'checkbox',checked:linked[kind],'aria-label':image?'Link image width and height':'Link frame width and height',onchange:e=>linked[kind]=e.target.checked});
+      return h('section',{class:'border-geometry'},
+        h('h4',null,image?'Image border size & placement':'Built-in frame size & placement'),
+        h('label',{class:'border-link-size'},link,' Keep width & height linked'),
+        h('div',{class:'source-filter-grid'},slider('Width','w',20,180,image?'Image border width':'Built-in frame width'),slider('Height','h',20,180,image?'Image border height':'Built-in frame height')),
+        h('div',{class:'source-filter-grid'},slider('Left / right','x',-50,50,image?'Image border horizontal position':'Built-in frame horizontal position'),slider('Up / down','y',-50,50,image?'Image border vertical position':'Built-in frame vertical position')),
+        image?h('div',null,slider('Image edge thickness','thickness',25,180),
+          h('p',{class:'hint'},'Thin or widen the artwork inward without changing the outside size.'),
+          h('details',{class:'border-links border-edge-detail'},h('summary',null,'Individual edge thickness'),
+            h('div',{class:'source-filter-grid'},slider('Left edge','left',25,180),slider('Right edge','right',25,180),slider('Top edge','top',25,180),slider('Bottom edge','bottom',25,180)),
+            h('p',{class:'hint'},'Source edge zones tell the editor how much of the original image belongs to the frame. Adjust if the dashed writing-area guide misses the opening.'),
+            h('div',{class:'source-filter-grid'},slider('Side edge zone','bandX',8,42),slider('Top/bottom edge zone','bandY',8,42))),
+          h('div',{class:'source-filter-grid'},select('Image fit','fit',[['contain','Keep artwork shape'],['stretch','Fill panel shape']],KS.borderImageFit(photo,q)),select('Image layer','layer',[['behind','Behind text'],['over','Over template text']],KS.borderImageLayer(photo,q)))):null,
+        h('div',{class:'btn-row'},btn('Center border',()=>setLayout(kind,{x:0,y:0}),'small'),btn(image?'Reset image adjustments':'Reset frame geometry',()=>{setLayout(kind,image?KS.borderImageDefaults:KS.borderFrameDefaults);refresh()},'small')))
+    }
     function refresh(){
       tabs.replaceChildren(...panels.map(k=>h('button',{class:'chip'+(k===panel?' on':''),'aria-pressed':k===panel?'true':'false',onclick:()=>{panel=k;refresh()}},KS.cardDecorPanels[k])));
-      const d=current(),field=(label,node)=>h('label',{class:'studio-field'},h('span',null,label),node);
-      const sel=(label,options,key)=>{const n=h('select',{'aria-label':label,onchange:e=>change(key,e.target.value)},options.map(([v,l])=>h('option',{value:v},l)));n.value=d[key];return field(label,n)};
+      liveMap={}; const d=current(),field=(label,node)=>h('label',{class:'studio-field'},h('span',null,label),node);
+      const sel=(label,options,key)=>{const n=h('select',{'aria-label':label,onchange:e=>{change(key,e.target.value);if(key==='frame'||key==='motif'){const hasFrame=current().frame!=='none'||current().motif!=='none',photo=borders[roleFor()]?.photo;dragChoice.hidden=!photo&&!hasFrame;dragChoice.options[1].disabled=!hasFrame;if(!photo)dragTarget='frameLayout';else if(!hasFrame)dragTarget='imageLayout';dragChoice.value=dragTarget}}},options.map(([v,l])=>h('option',{value:v},l)));n.value=d[key];return field(label,n)};
       const color=(label,key,value=d[key])=>field(label,h('input',{type:'color','aria-label':label,value,oninput:e=>change(key,e.target.value)}));
       const range=(label,key,min,max,step)=>{const val=h('span',{class:'val'},String(d[key])),r=h('input',{type:'range','aria-label':label,min,max,step,value:d[key],oninput:e=>{val.textContent=e.target.value;change(key,+e.target.value)}});return h('label',{class:'studio-field'},h('span',null,label,val),r)};
-      const preset=h('select',{'aria-label':'Decoration preset',onchange:e=>{if(e.target.value){draft[panel]={...KS.decorDefault,...presets[e.target.value]};refresh()}}},h('option',{value:''},'Choose a preset…'),Object.keys(presets).map(k=>h('option',{value:k},k)));
+      const preset=h('select',{'aria-label':'Decoration preset',onchange:e=>{if(e.target.value){draft[panel]={...KS.decorDefault,...presets[e.target.value],imageLayout:d.imageLayout,frameLayout:d.frameLayout};refresh()}}},h('option',{value:''},'Choose a preset…'),Object.keys(presets).map(k=>h('option',{value:k},k)));
       const bg=h('input',{type:'checkbox','aria-label':'Custom panel background',checked:!!d.bg,onchange:e=>{change('bg',e.target.checked?KS.THEMES[S.project.settings.theme].panel:null);refresh()}});
-      const role='border-'+panel;
+      const selectedPanel=panel,role='border-'+selectedPanel;
       const upload=h('input',{type:'file',accept:'image/png,image/svg+xml,image/webp,image/jpeg',hidden:true,'aria-label':'Choose border file',onchange:async e=>{
         const f=e.target.files[0];if(!f)return;
         try{
           const cv=await KS.studio.decode(f,2200),ctx=cv.getContext('2d'),data=ctx.getImageData(0,0,cv.width,cv.height),px=data.data;
           if(white.checked){for(let i=0;i<px.length;i+=4)if(Math.min(px[i],px[i+1],px[i+2])>=245)px[i+3]=0;ctx.putImageData(data,0,0)}
-          const meta=await KS.photos.saveCanvas(cv,true,f.name);borders[role]={photo:newPhoto(meta.id)};draft[panel]??={...KS.decorDefault};refresh()
+          const meta=await KS.photos.saveCanvas(cv,true,f.name);borders[role]={photo:{...newPhoto(meta.id),fit:'contain'}};draft[selectedPanel]??={...KS.decorDefault};refresh()
         }catch(err){toast(err.message)}
       }});
       const white=h('input',{type:'checkbox',checked:true});
       const pickSaved=()=>KS.photoAssets.pick({openModal,close:()=>{openModal(body);refresh()},toast,title:'Choose saved border art',actionLabel:'Use selected border',limit:1,onChoose:async ids=>{
-        borders[role]={photo:{...newPhoto(ids[0]),fit:'contain'}};draft[panel]??={...KS.decorDefault};openModal(body);refresh()
+        borders[role]={photo:{...newPhoto(ids[0]),fit:'contain'}};draft[selectedPanel]??={...KS.decorDefault};openModal(body);refresh()
       }});
       const resources=h('details',{class:'border-links'},h('summary',null,'Free border artwork'),h('p',{class:'hint'},'Download a frame, then choose Import border. Check the license on each page.'),
         ...[['Openclipart · Floral oval','https://openclipart.org/detail/192054/floral-decorative-frame-border-by-ohsoniftyvintagegraphics-192054'],['Openclipart · Flower banner','https://openclipart.org/detail/319053/flower-banner-border'],['Vintage ornament','https://publicdomainvectors.org/en/free-clipart/Vintage-symmetric-border/80278.html'],['Geometric frame','https://publicdomainvectors.org/en/free-clipart/Vector-image-of-symmetrical-shapes-decorative-border/30466.html'],['Wood frame','https://publicdomainvectors.org/en/free-clipart/Wooden-frame-vector/37328.html'],['Interlocking frames','https://publicdomainvectors.org/en/free-clipart/Interlocking-decorative-frames/70814.html'],['Browse more on Openclipart','https://openclipart.org/search/?query=border']].map(([label,href])=>h('a',{href,target:'_blank',rel:'noopener noreferrer'},label+' ↗')));
-      controls.replaceChildren(field('Quick style',preset),resources,upload,
-        h('div',{class:'btn-row'},btn('Import border',()=>upload.click(),'small'),btn('Choose saved border',pickSaved,'small'),borders[role]?.photo?btn('Remove image border',()=>{delete borders[role];refresh()},'small danger'):null),
+      const photo=borders[role]?.photo,hasFrame=d.frame!=='none'||d.motif!=='none';
+      if(!photo)dragTarget='frameLayout';else if(!hasFrame)dragTarget='imageLayout';
+      dragChoice.hidden=!photo&&!hasFrame;
+      dragChoice.options[0].disabled=!photo;dragChoice.options[1].disabled=!hasFrame;dragChoice.value=dragTarget;
+      guide.parentElement.hidden=!photo;
+      controls.replaceChildren(...[
+        photo?geometryPanel('imageLayout',photo):null,
+        h('div',{class:'btn-row'},btn('Import border',()=>upload.click(),'small'),btn('Choose saved border',pickSaved,'small'),photo?btn('Remove image border',()=>{delete borders[role];refresh()},'small danger'):null),upload,
         h('label',{class:'template-option'},white,'Clear near-white pixels on import'),
-        h('p',{class:'hint'},'PNG, SVG, JPEG or WebP. Direct uploads stretch to fit; saved border art keeps its proportions behind text. Turn off clearing to keep white details.' ),h('div',{class:'source-filter-grid'},sel('Border style',KS.decorFrames,'frame'),sel('Accent design',KS.decorMotifs,'motif')),sel('Accent placement',KS.decorPlacements,'placement'),
-        h('div',{class:'decor-colors'},color('Border & accent color','color'),color('Second accent color','accent')),
-        h('div',{class:'source-filter-grid'},range('Border thickness','width',.5,3,.1),range('Edge spacing','inset',2,14,.5)),
-        range('Accent size','scale',1.5,9,.5),h('label',{class:'template-option'},bg,'Custom panel background'),
-        d.bg?color('Background color','bg'):null,
-        h('div',{class:'btn-row'},btn('Copy to all panels',()=>{const v=current();for(const k of panels){draft[k]={...v};if(borders[role])borders['border-'+k]=borders[role];else delete borders['border-'+k]}refresh();toast('Decoration copied to every panel.')},'small'),btn('Remove decoration',()=>{delete draft[panel];delete borders[role];refresh()},'small danger')));
+        h('p',{class:'hint'},'PNG, SVG, JPEG or WebP. New artwork keeps its proportions behind text. Turn off clearing to keep white details.'),resources,
+        h('details',{class:'border-links border-built-in',open:!photo},h('summary',null,'Built-in frames & accents'),
+          field('Quick style',preset),
+          h('div',{class:'source-filter-grid'},sel('Border style',KS.decorFrames,'frame'),sel('Accent design',KS.decorMotifs,'motif')),sel('Accent placement',KS.decorPlacements,'placement'),
+          h('div',{class:'decor-colors'},color('Border & accent color','color'),color('Second accent color','accent')),
+          h('div',{class:'source-filter-grid'},range('Border thickness','width',.5,3,.1),range('Edge spacing','inset',2,14,.5)),
+          range('Accent size','scale',1.5,9,.5),geometryPanel('frameLayout')),
+        h('label',{class:'template-option'},bg,'Custom panel background'),d.bg?color('Background color','bg'):null,
+        h('div',{class:'btn-row'},btn('Copy to all panels',()=>{const v=current();for(const k of panels){draft[k]=JSON.parse(JSON.stringify(v));if(borders[role])borders['border-'+k]=borders[role];else delete borders['border-'+k]}refresh();toast('Decoration copied to every panel.')},'small'),btn('Remove decoration',()=>{delete draft[panel];delete borders[role];refresh()},'small danger')),
+        h('p',{class:'hint'},'For a clean background, remove original artwork under Template elements.')
+      ].filter(Boolean));
       repaint()
     }
-    const body=h('div',{class:'sheet studio-sheet'},h('div',{class:'sheet-head'},h('h3',null,'Borders & accents'),btn('Cancel',closeModal,'small')),tabs,preview,
-      h('p',{class:'hint'},'Create your own border and corner art for each panel. For a clean background, remove the original artwork under Template elements.'),controls,
-      btn('Apply decorations',()=>{pushHistory();if(S.project.settings.front==='cover'&&(JSON.stringify(draft.front)!==JSON.stringify(S.project.settings.cardDecor?.front)||JSON.stringify(borders['border-front'])!==JSON.stringify(S.project.content['border-front'])))S.project.settings.coverOverlays=true;S.project.settings.cardDecor=draft;S.project.content=borders;changed(true);closeModal();toast('Decorations applied.')},'primary wide'));
+    const body=h('div',{class:'sheet studio-sheet border-designer-sheet'},h('div',{class:'sheet-head'},h('h3',null,'Borders & accents'),btn('Cancel',closeModal,'small')),tabs,h('div',{class:'border-preview-pin'},preview,guideRow,h('p',{class:'hint border-drag-hint'},'Drag preview to move a border · use sliders for precision')),
+      h('div',{class:'border-scroll'},controls),
+      h('div',{class:'border-footer'},btn('Apply decorations',()=>{pushHistory();if(S.project.settings.front==='cover'&&(JSON.stringify(draft.front)!==JSON.stringify(S.project.settings.cardDecor?.front)||JSON.stringify(borders['border-front'])!==JSON.stringify(S.project.content['border-front'])))S.project.settings.coverOverlays=true;S.project.settings.cardDecor=draft;S.project.content=borders;changed(true);closeModal();toast('Decorations applied.')},'primary wide')));
+    decorationPreviewRefresh=()=>{if(preview.isConnected)repaint()};
     refresh();openModal(body)
   }
   const templateTools=()=>h('div',{class:'btn-row template-tools'},btn('Template elements',templateEditor,'small'),btn('Borders & accents',decorationEditor,'small'));

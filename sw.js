@@ -1,6 +1,6 @@
 /* Network-first service worker: always tries the latest files from GitHub Pages,
    falls back to the cached copy when offline. Bump CACHE when you change the file list. */
-const CACHE = 'keepsake-v23';
+const CACHE = 'keepsake-v24';
 const ASSETS = ['./', './index.html', './css/app.css', './js/templates.js', './js/render.js','./js/text.js', './js/store.js','./js/crop.js', './js/app.js','./js/art.js','./js/paper.js','./js/mounts.js','./js/page-mounts.js','./js/paper3d.js','./js/rich.js','./js/slice.js','./js/studio.js','./js/designer.js','./js/portable.js','./js/workbench.js','./js/pop.js',
   './art/deluxe-chalet.webp', './art/deluxe-stable.webp', './art/deluxe-forest.webp', './art/deluxe-family.webp', './art/deluxe-bethlehem.webp', './art/deluxe-snow.webp', './art/deluxe-trees.webp', './art/deluxe-visitors.webp',
   './art/frames/vintage-sheet.jpg','./art/frames/ornate-frame.jpg','./art/frames/parchment-sheet.jpg','./manifest.webmanifest', './icons/brand.png', './icons/maskable.png', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];

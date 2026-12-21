@@ -1,6 +1,6 @@
 # Keepsake | Pop-up card studio
 
-Release 8.3 · Always distribute this project as `keepsake.zip`.
+Release 8.4 · Always distribute this project as `keepsake.zip`.
 Unzip the release and upload the **contents** to the root of your GitHub repository. Keep index.html beside the css, icons, js and art directories. Under **Settings → Pages**, select **Deploy from a branch**, then **main** and **/(root)**. Save and use the published HTTPS address. No build, keys or backend needed. For local testing use `python3 -m http.server 8000` in this directory and open http://localhost:8000/. Localhost links only work on your own device.
 
 ## Make and send a card
@@ -192,3 +192,11 @@ Decorate → Border style offers 12 new patterns and eight new presets. Free bor
 - **Vintage Christmas border collection** imports the seven supplied border images cropped individually from the three user-created sheets, without option labels. They are preserved with their original white/parchment centers. No finished front illustration is included because the supplied front example is a screenshot rather than the source artwork. Choose your original front separately.
 - **Use in a new card** creates a clean template with the matching cover and assigned borders. Assigned borders are fitted with their original proportions and sit under template text and added content. A finished cover takes priority over a front border. All border alternatives remain in the artwork set, even if not assigned. In the card editor, choose saved border under Decorate to reuse them.
 - Artwork sets share/export as editable stencil files; the cover, assigned/alternate borders and pop-up images are included. Backups preserve these assets, and restores remap image references to new copies. Design files → Save card as artwork set captures a card's cover, image borders and traditional pop-up pieces.
+
+## Release 8.4 — Adjustable image borders
+- **Decorate → Borders & accents** pins the live panel preview above scrolling controls, including your real card text. Pick Front, Inside left, Inside right or Back to adjust each page separately. The Apply button remains accessible.
+- Imported and saved artwork borders now offer linked or independent width/height (20–180%), horizontal and vertical placement (±50% of panel dimensions), drag-to-move, center and reset. New imports keep their artwork shape behind the text by default; existing borders preserve their original fit and stacking until changed. Choose **Image fit** or **Image layer** to override either.
+- **Image edge thickness** independently changes the width of the artwork's edge regions without changing its outer size. Expand **Individual edge thickness** to adjust left, right, top and bottom separately. Source edge zones control the size of the original artwork regions; use the optional dashed writing-area guide to estimate the center opening. The guide never appears in exports or prints.
+- The image frame uses nine-region raster scaling, not editable vector outlines or automatic subject tracing. Highly detailed ornamentation may reshape at extreme settings; 100% thickness with all individual edges at 100% preserves the source artwork geometry. Adjust the source zones to fit irregular frames or reset any image adjustment. The original image in My assets remains unchanged.
+- Built-in frames and corner art retain their own thickness and spacing controls and gain independent size and placement controls. Artwork and vector borders clip at the panel edge, including in print and digital previews.
+- Apply once to commit (Undo is available); Cancel leaves the card unchanged. Copy to all panels duplicates the current settings, while each panel remains separately adjustable. Geometry is included in saved cards, editable design files, backups, and image-border layouts captured in reusable artwork sets.
