@@ -185,6 +185,8 @@
     nav.innerHTML = '';
     const sf = S.built.surfaces;
     nav.classList.toggle('hidden', sf.length < 2);
+    $('#cardFront').hidden=!['card','flat'].includes(S.project.type)||curSurf().key!=='front';
+    $('#cardFront').setAttribute('aria-pressed',String(S.project.settings.front==='cover'));
     sf.forEach((s, i) => nav.append(h('button', { class: i === S.surf ? 'on' : '', onclick: () => { S.surf = i; S.sel = null; renderTabs(); renderDock(); resizeStage(); } }, s.label)));
   }
 
@@ -306,6 +308,7 @@
   function addExtra(type) {
     const sf = curSurf();
     pushHistory();
+    if(sf.key==='front'&&S.project.settings.front==='cover')S.project.settings.coverOverlays=true;
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     let cx = 0.5;
     if (S.project.type === 'card' && sf.key === 'inside') cx = S.project.settings.insideLeft === 'blank' ? 0.25 : 0.75;
@@ -356,7 +359,9 @@
   function select(role) { if (S.sel !== role) { S.sel = role; renderDock(); } }
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (!S.built) return;
+    if (!S.built || (e.pointerType==='mouse'&&e.button!==0)) return;
+    e.preventDefault();
+    if(window.getSelection()?.rangeCount && !window.getSelection().isCollapsed)window.getSelection().removeAllRanges();
     canvas.setPointerCapture(e.pointerId);
     const pt = toSurface(e);
     pointers.set(e.pointerId, pt);
@@ -364,34 +369,19 @@
       const sel = selEl(), hnd = handleAt(sel, pt), hs = hits(pt);
       const top = hnd ? sel : hs[0] || null;
       gest = { type: 'tap', start: pt, top, handle: hnd, moved: false, photo: top && movable(top) ? (dragsInner(top) ? top : null) : hs.find((x) => hasImg(x) && !x.extra) || null };
-    } else if (pointers.size === 2 && gest) {
-      const [a, b] = [...pointers.values()];
-      gest.d0 = Math.hypot(a.cx - b.cx, a.cy - b.cy) || 1;
-      const t = gest.top;
-      if (movable(t) && !dragsInner(t)) {
-        gest.type = 'pinchEl'; gest.it0 = {...placementOf(t)}; gest.size0 = t.size;gest.runs0=t.runs?JSON.parse(JSON.stringify(t.runs)):null;
-        select(t.role);
-      } else if (gest.photo) {
-        gest.type = 'pinch'; gest.z0 = gest.photo.photo.zoom || 1;
-      } else return;
-      pushHistory('pinch' + Date.now());
+    } else if (gest) {
+      // Do not let a second finger resize, zoom, pan or select an object.
+      // Keep the whole gesture blocked until every finger is lifted.
+      gest.type='blocked';gest.moved=true;S.guides=[];requestRender();
     }
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId) || !gest) return;
+    if(gest.type==='blocked'||pointers.size!==1)return;
+    e.preventDefault();
     const pt = toSurface(e);
     pointers.set(e.pointerId, pt);
     const sf = curSurf();
-    if ((gest.type === 'pinch' || gest.type === 'pinchEl') && pointers.size >= 2) {
-      const [a, b] = [...pointers.values()];
-      const k = Math.hypot(a.cx - b.cx, a.cy - b.cy) / gest.d0;
-      if (gest.type === 'pinch') setPhotoProp(gest.photo.role, { zoom: clamp(gest.z0 * k, 1, 5) });
-      else {
-        const o = gest.it0, fw = Math.max(0.03, o.fw * k), fh = Math.max(0.03, o.fh * k);
-        setItem(gest.top.role, { fw, fh, fx: o.fx + o.fw / 2 - fw / 2, fy: o.fy + o.fh / 2 - fh / 2 }, gest.top.type === 'text' ? {size:gest.size0,factor:k} : null,gest.runs0);
-      }
-      return;
-    }
     if (gest.type === 'tap' && Math.hypot(pt.cx - gest.start.cx, pt.cy - gest.start.cy) > 6) {
       gest.moved = true;
       const t = gest.top;
@@ -450,7 +440,7 @@
   function endPointer(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
-    if (gest && gest.type === 'tap' && !gest.moved && pointers.size === 0 && !gest.handle) {
+    if (e.type === 'pointerup' && gest && gest.type === 'tap' && !gest.moved && pointers.size === 0 && !gest.handle) {
       const el = gest.top;
       S.sel = el ? el.role : null;
       renderDock();
@@ -460,13 +450,10 @@
   }
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('wheel', (e) => {
-    const hs = hits(toSurface(e)), el = hs.find(hasImg);
-    if (!el) return;
-    e.preventDefault();
-    pushHistory('wheel-' + el.role);
-    setPhotoProp(el.role, { zoom: clamp((el.photo.zoom || 1) * Math.exp(-e.deltaY * 0.002), 1, 5) });
-  }, { passive: false });
+  canvas.addEventListener('lostpointercapture', endPointer);
+  // Trackpad pinches and wheel gestures must not silently zoom artwork.
+  canvas.addEventListener('wheel', (e) => { if(e.ctrlKey)e.preventDefault(); }, { passive: false });
+
 
   function setPhotoProp(role, props) {
     const c = content(role);
@@ -493,7 +480,7 @@
   const newPhoto = (id) => ({ id, zoom: 1, px: 0, py: 0, r: 0, filter: 'none', fit: 'cover' });
   function assign(role, id) {
     const m = KS.photos.meta.get(id), p = newPhoto(id);
-    if (m && m.alpha && !role.startsWith('x-')) p.fit = 'contain';
+    if (role==='front-cover'||(m && m.alpha && !role.startsWith('x-'))) p.fit = 'contain';
     content(role).photo = p;
     if (role.startsWith('x-') && m) fitItemToPhoto(role, m);
   }
@@ -524,7 +511,7 @@
     const el = selEl();
     pushHistory();
     let n = 0;
-    if (el && el.type === 'photo' && ids.length === 1) { assign(el.role, ids[0]); n = 1; }
+    if (el && el.type === 'photo' && (ids.length === 1||el.coverArtwork)) { assign(el.role, ids[0]); n = 1; }
     else {
       const slots = emptySlots();
       ids.forEach((id, i) => { if (slots[i]) { assign(slots[i], id); n++; } });
@@ -657,6 +644,44 @@
           'Tap a photo on the page to adjust or replace it. Want more pictures? Tap ＋ Photo on the page.'));
   }
 
+  // Dedicated cover artwork uses a fixed physical page slot, so nothing
+  // can accidentally drag or resize it out of alignment. Old artwork remains
+  // in the project and can be restored by switching the front design.
+  function cardFront(source=null){
+    if(!isCard())return;
+    pushHistory();
+    const s=S.project.settings;
+    if(s.front!=='cover'||source)s.coverOverlays=false;
+    s.front='cover';
+    if(source){
+      content('front-cover').photo={...newPhoto(source.id),fit:'contain',r:source.r||0,filter:source.filter||'none'};
+    }
+    S.surf=S.built.surfaces.findIndex(sf=>sf.key==='front');
+    S.sel='front-cover';S.manage=false;S.tab='design';
+    changed(true);resizeStage();
+  }
+  function coverOptions(el){
+    const s=S.project.settings,sf=curSurf(),photo=el.photo,meta=photo&&KS.photos.meta.get(photo.id);
+    const fitted=photo?.fit==='cover'?'cover':'contain';
+    const choice=(name,on,act)=>h('button',{class:'chip'+(on?' on':''),'aria-pressed':String(on),onclick:act},name);
+    const upd=(k,v)=>{pushHistory();s[k]=v;changed(true)};
+    const fit=(v)=>{pushHistory();setPhotoProp(el.role,{fit:v,zoom:1,px:0,py:0});renderDock()};
+    const frame=el.w/el.h;
+    const image=meta?((photo.r||0)%180?meta.h/meta.w:meta.w/meta.h):0;
+    const mismatch=meta?Math.abs(Math.log(image/frame))>.012:false;
+    const dimensions=h('p',{class:'cover-size'},'Card: '+inch(sf.w)+' × '+inch(sf.h)+' · '+Math.round(el.w*300)+' × '+Math.round(el.h*300)+' px at 300 dpi');
+    return h('div',{class:'cover-options'},
+      dimensions,
+      photo?h('div',{class:'field'},h('label',null,'Artwork fit'),h('div',{class:'cover-fits'},
+        choice('Fit whole artwork',fitted==='contain',()=>fit('contain')),
+        choice('Fill cover (crop)',fitted==='cover',()=>fit('cover'))),
+        h('p',{class:'hint'},mismatch?(fitted==='contain'?'The full design stays visible; white space may appear on two edges.':'Art fills the cover; some edges may be cropped.'):'Artwork keeps its original proportions.')):null,
+      h('div',{class:'field'},h('label',null,'Print margin'),h('div',{class:'chips'},
+        ...[[0,'None'],[.125,'⅛″'],[.25,'¼″']].map(([v,n])=>choice(n,(s.coverInset||0)===v,()=>upd('coverInset',v)))),
+        h('p',{class:'hint'},'Use a margin if your printer cannot print to the paper edge.')),
+      h('label',{class:'cover-overlay'},h('input',{type:'checkbox',checked:!!s.coverOverlays,onchange:e=>upd('coverOverlays',e.target.checked),'aria-label':'Show extra front elements'}),'Show extra front elements & borders'),
+      h('p',{class:'hint'},'Existing cover photos, text boxes and borders can be shown again. Other card pages are unchanged.'));
+  }
   // ---- design panel (schema-driven) ----
   const SCHEMA = {
     collage: [
@@ -674,7 +699,7 @@
     card: [
       { k: 'fold', label: 'Card type', type: 'chips', opts: [['half', 'Half-fold · 5½×8½ (2 pages)'], ['quarter', 'Quarter-fold · 4¼×5½ (1 page)']] },
       { k: 'theme', label: 'Theme', type: 'themes' },
-      { k: 'front', label: 'Front design', type: 'chips', opts: [['art','Illustrated'],['full', 'Full photo'], ['framed', 'Framed photo'], ['trio', '3 photos'], ['text', 'Text only']] },
+      { k: 'front', label: 'Front design', type: 'chips', opts: [['cover','Card front artwork'],['art','Illustrated'],['full', 'Full photo'], ['framed', 'Framed photo'], ['trio', '3 photos'], ['text', 'Text only']] },
       { k: 'insideLeft', label: 'Inside left', type: 'chips', opts: [['art','Illustrated'],['blank', 'Blank'], ['photo', 'Photo'], ['quote', 'Quote']] },
       { k: 'paper', label: 'Paper', type: 'chips', opts: [['letter', 'Letter'], ['a4', 'A4']] },
       { k: 'guides', label: 'Fold marks', type: 'toggle' },
@@ -683,7 +708,7 @@
       { k: 'size', label: 'Size', type: 'chips', opts: [['4x6', '4×6'], ['5x7', '5×7']] },
       { k: 'orient', label: 'Orientation', type: 'chips', opts: [['portrait', 'Portrait'], ['landscape', 'Landscape']] },
       { k: 'theme', label: 'Theme', type: 'themes' },
-      { k: 'front', label: 'Front design', type: 'chips', opts: [['art','Illustrated'],['full', 'Full photo'], ['clean', 'Photo only'], ['framed', 'Framed photo'], ['trio', '3 photos'], ['text', 'Text only']] },
+      { k: 'front', label: 'Front design', type: 'chips', opts: [['cover','Card front artwork'],['art','Illustrated'],['full', 'Full photo'], ['clean', 'Photo only'], ['framed', 'Framed photo'], ['trio', '3 photos'], ['text', 'Text only']] },
       { k: 'back', label: 'Back', type: 'chips', opts: [['none', 'None'], ['note', 'Note'], ['postcard', 'Postcard']] },
       { k: 'printOn', label: 'Print on', type: 'chips', opts: [['exact', 'Card-size paper'], ['letter', 'Letter + cut marks']] },
     ],
@@ -698,6 +723,7 @@
   const SWATCHES = ['#ffffff', '#f7f1e6', '#f3e3d3', '#f8e1e4', '#dfe8dc', '#dde9f3', '#c9a77c', '#2b2b2b', '#111111'];
 
   function setSetting(k, v, live) {
+    if(k==='front'&&v==='cover'){cardFront();return}
     pushHistory(live ? 'set-' + k : null);
     S.project.settings[k] = v;
     changed(!live);
@@ -794,7 +820,7 @@
         return h('label',{class:'template-option'},input,h('span',null,label));
       }
       controls.replaceChildren(check(artKey,'Show starter artwork, borders & empty photo spots',!hides.has(artKey)),check(textKey,'Show template text',!hides.has(textKey)));
-      const roles=source.elements.filter(e=>e.role&&!e.extra);
+      const roles=source.elements.filter(e=>e.role&&!e.extra&&!e.coverArtwork);
       if(roles.length){
         controls.append(h('h4',null,'Individual template items'));
         for(const el of roles){
@@ -839,7 +865,7 @@
     const surfaceKey=()=>panel.startsWith('inside-')?'inside':panel;
     const current=()=>({...KS.decorDefault,...draft[panel]});
     function repaint(){
-      const b=KS.build({...S.project,content:borders,settings:{...S.project.settings,cardDecor:draft}}),sf=b.byKey[surfaceKey()];
+      const b=KS.build({...S.project,content:borders,settings:{...S.project.settings,cardDecor:draft,coverOverlays:panel==='front'||S.project.settings.coverOverlays}}),sf=b.byKey[surfaceKey()];
       if(sf)surfacePreview(preview,sf,KS.decorPanelBounds(sf,panel));
     }
     function change(k,v){draft[panel]={...current(),[k]:v};repaint()}
@@ -861,12 +887,15 @@
         }catch(err){toast(err.message)}
       }});
       const white=h('input',{type:'checkbox',checked:true});
+      const pickSaved=()=>KS.photoAssets.pick({openModal,close:()=>{openModal(body);refresh()},toast,title:'Choose saved border art',actionLabel:'Use selected border',limit:1,onChoose:async ids=>{
+        borders[role]={photo:{...newPhoto(ids[0]),fit:'contain'}};draft[panel]??={...KS.decorDefault};openModal(body);refresh()
+      }});
       const resources=h('details',{class:'border-links'},h('summary',null,'Free border artwork'),h('p',{class:'hint'},'Download a frame, then choose Import border. Check the license on each page.'),
         ...[['Openclipart · Floral oval','https://openclipart.org/detail/192054/floral-decorative-frame-border-by-ohsoniftyvintagegraphics-192054'],['Openclipart · Flower banner','https://openclipart.org/detail/319053/flower-banner-border'],['Vintage ornament','https://publicdomainvectors.org/en/free-clipart/Vintage-symmetric-border/80278.html'],['Geometric frame','https://publicdomainvectors.org/en/free-clipart/Vector-image-of-symmetrical-shapes-decorative-border/30466.html'],['Wood frame','https://publicdomainvectors.org/en/free-clipart/Wooden-frame-vector/37328.html'],['Interlocking frames','https://publicdomainvectors.org/en/free-clipart/Interlocking-decorative-frames/70814.html'],['Browse more on Openclipart','https://openclipart.org/search/?query=border']].map(([label,href])=>h('a',{href,target:'_blank',rel:'noopener noreferrer'},label+' ↗')));
       controls.replaceChildren(field('Quick style',preset),resources,upload,
-        h('div',{class:'btn-row'},btn('Import border',()=>upload.click(),'small'),borders[role]?.photo?btn('Remove image border',()=>{delete borders[role];refresh()},'small danger'):null),
+        h('div',{class:'btn-row'},btn('Import border',()=>upload.click(),'small'),btn('Choose saved border',pickSaved,'small'),borders[role]?.photo?btn('Remove image border',()=>{delete borders[role];refresh()},'small danger'):null),
         h('label',{class:'template-option'},white,'Clear near-white pixels on import'),
-        h('p',{class:'hint'},'PNG, SVG, JPEG or WebP. Frames stretch to fit the panel. Turn off clearing to keep white details.' ),h('div',{class:'source-filter-grid'},sel('Border style',KS.decorFrames,'frame'),sel('Accent design',KS.decorMotifs,'motif')),sel('Accent placement',KS.decorPlacements,'placement'),
+        h('p',{class:'hint'},'PNG, SVG, JPEG or WebP. Direct uploads stretch to fit; saved border art keeps its proportions behind text. Turn off clearing to keep white details.' ),h('div',{class:'source-filter-grid'},sel('Border style',KS.decorFrames,'frame'),sel('Accent design',KS.decorMotifs,'motif')),sel('Accent placement',KS.decorPlacements,'placement'),
         h('div',{class:'decor-colors'},color('Border & accent color','color'),color('Second accent color','accent')),
         h('div',{class:'source-filter-grid'},range('Border thickness','width',.5,3,.1),range('Edge spacing','inset',2,14,.5)),
         range('Accent size','scale',1.5,9,.5),h('label',{class:'template-option'},bg,'Custom panel background'),
@@ -876,7 +905,7 @@
     }
     const body=h('div',{class:'sheet studio-sheet'},h('div',{class:'sheet-head'},h('h3',null,'Borders & accents'),btn('Cancel',closeModal,'small')),tabs,preview,
       h('p',{class:'hint'},'Create your own border and corner art for each panel. For a clean background, remove the original artwork under Template elements.'),controls,
-      btn('Apply decorations',()=>{pushHistory();S.project.settings.cardDecor=draft;S.project.content=borders;changed(true);closeModal();toast('Decorations applied.')},'primary wide'));
+      btn('Apply decorations',()=>{pushHistory();if(S.project.settings.front==='cover'&&(JSON.stringify(draft.front)!==JSON.stringify(S.project.settings.cardDecor?.front)||JSON.stringify(borders['border-front'])!==JSON.stringify(S.project.content['border-front'])))S.project.settings.coverOverlays=true;S.project.settings.cardDecor=draft;S.project.content=borders;changed(true);closeModal();toast('Decorations applied.')},'primary wide'));
     refresh();openModal(body)
   }
   const templateTools=()=>h('div',{class:'btn-row template-tools'},btn('Template elements',templateEditor,'small'),btn('Borders & accents',decorationEditor,'small'));
@@ -890,32 +919,34 @@
   // ---- photo editor ----
   function photoEditor(el) {
     const ph = el.photo, ok = hasImg(el);
-    const head = h('div', { class: 'ed-sub' }, h('b', null, ok ? 'Photo' : 'Choose a photo for this spot'), btn('Done', () => { S.sel = null; renderDock(); requestRender(); }, 'primary small'));
+    const head = h('div', { class: 'ed-sub' }, h('b', null, el.coverArtwork?'Card front artwork':ok ? 'Photo' : 'Choose a photo for this spot'), btn('Done', () => { S.sel = null; renderDock(); requestRender(); }, 'primary small'));
     if (!ok) {
       return h('div', { class: 'panel' }, head,
-        h('div', { class: 'btn-row scroll' }, btn('＋ Library', () => $('#fileInput').click(), 'primary'), btn('Camera', () => $('#camInput').click()), btn('Paste', pasteImage), btn('From web', webModal)),
+        el.coverArtwork?h('p',{class:'hint'},'Choose your finished cover design. It will fit the card without any stretching or starter text.'):null,
+        h('div', { class: 'btn-row scroll' }, btn(el.coverArtwork?'＋ Add cover artwork':'＋ Library', () => $('#fileInput').click(), 'primary'), btn('Camera', () => $('#camInput').click()), btn('Paste', pasteImage), btn('From web', webModal)),
         KS.photos.list().length ? tray(pickPhoto) : h('div', { class: 'empty-tray' }, 'No photos yet — add some above.'),
-        el.extra ? extraActions(el) : isCard()?btn('Remove photo spot',()=>removeTemplateItem(el),'danger small'):null);
+        el.coverArtwork?coverOptions(el):el.extra ? extraActions(el) : isCard()?btn('Remove photo spot',()=>removeTemplateItem(el),'danger small'):null);
     }
     const upd = (props, key) => { pushHistory(key); setPhotoProp(el.role, props); };
     const zoom = h('input', { id: 'zoomRange', type: 'range', min: 1, max: 5, step: 0.01, value: ph.zoom || 1, oninput: (e) => upd({ zoom: parseFloat(e.target.value) }, 'zoom-' + el.role) });
     const filt = KS.photos.thumbURL(ph.id);
     return h('div', { class: 'panel' }, head,
+      el.coverArtwork?coverOptions(el):isCard()?btn('Use as card front',()=>cardFront(ph),'wide small'):null,
       S.project.type==='card'?btn('Use as pop-up',()=>photoAssetsDesigner([ph.id]),'primary wide small'):null,
       h('div', { class: 'field' }, h('label', null, 'Zoom'), zoom),
       h('div', { class: 'btn-row scroll' },
         btn('Crop photo', () => cropPhoto(el), 'primary'),
         btn('Rotate ⟳', () => { upd({ r: ((ph.r || 0) + 90) % 360, px: 0, py: 0 }); }),
-        btn(ph.fit === 'contain' ? 'Fill spot' : 'Fit whole photo', () => { upd({ fit: ph.fit === 'contain' ? 'cover' : 'contain', px: 0, py: 0 }); renderDock(); }),
+        el.coverArtwork?null:btn(ph.fit === 'contain' ? 'Fill spot' : 'Fit whole photo', () => { upd({ fit: ph.fit === 'contain' ? 'cover' : 'contain', px: 0, py: 0 }); renderDock(); }),
         btn('✂︎ Remove background', () => cutoutModal(el), 'primary'),
         btn('Center', () => upd({ zoom: 1, px: 0, py: 0 })),
         btn('Remove', () => { pushHistory(); delete content(el.role).photo; changed(true); }, 'danger')),
       h('div', { class: 'field' }, h('label', null, 'Filter'),
         h('div', { class: 'filters' }, KS.FILTERS.map(([k, l, css]) => h('button', { class: 'filt' + ((ph.filter || 'none') === k ? ' on' : ''), onclick: () => { upd({ filter: k }); renderDock(); } },
           h('img', { src: filt, alt: '', style: css ? `filter:${css}` : '' }), h('small', null, l))))),
-      el.extra ? extraPhotoControls(el) : isCard()?btn('Remove photo spot',()=>removeTemplateItem(el),'small danger'):null,
+      el.coverArtwork?null:el.extra ? extraPhotoControls(el) : isCard()?btn('Remove photo spot',()=>removeTemplateItem(el),'small danger'):null,
       h('div', { class: 'field' }, h('label', null, 'Replace with'), tray((id) => { pushHistory(); assign(el.role, id); changed(true); })),
-      h('p', { class: 'hint' }, el.extra ? 'Drag to move. Corner dots: ⤡ resize, ↻ rotate. Pinch to resize.' : 'Drag the photo on the page to reposition. Pinch to zoom.'));
+      h('p', { class: 'hint' }, el.coverArtwork?'Cover stays aligned to the page. Use the zoom slider or drag cropped artwork to reframe it.':el.extra ? 'Drag to move. Corner dots: ⤡ resize, ↻ rotate.' : 'Drag the photo on the page to reposition it; adjust zoom with the slider.'));
   }
 
 
@@ -1121,7 +1152,7 @@
       h('div',{class:'chips text-flags'},flagButtons),
       h('div',{class:'field'},h('label',null,'Color'),h('div',{class:'swatches'},colorButtons,h('label',{class:'sw custom',title:'Custom color'},customColor))),
       h('details',{class:'text-details'},h('summary',null,'Alignment & spacing (whole box)'),h('div',{class:'btn-row'},alignButtons),h('label',{class:'text-font'},'Vertical alignment',vertical),h('div',{class:'field'},h('label',null,'Line spacing',spacingVal),spacing)),
-      h('details',{class:'text-details'},h('summary',null,'Text box position & size'),h('p',{class:'hint'},'Drag the text box to move it. Drag the corner handles to resize or rotate. Pinch to scale the box and text.'),h('div',{class:'text-geometry'},geomFields),
+      h('details',{class:'text-details'},h('summary',null,'Text box position & size'),h('p',{class:'hint'},'Drag the text box to move it. Drag the corner handles to resize or rotate; use the font size field to scale the text.'),h('div',{class:'text-geometry'},geomFields),
        !el.extra?btn('Reset template position',()=>{pushHistory();delete c.box;changed(false);sync()},'small'):null),
       h('div',{class:'btn-row'},btn('Reset formatting',reset),btn('Clear text',()=>{pushHistory();c.text='';delete c.runs;ta.value=oldText='';range=null;scope='box';listScopes();changed(false);sync()})),
       el.extra?extraActions(el):null);
@@ -1404,6 +1435,13 @@
   }
   function closeModal() { if ($('#modal').querySelector('.print-sheet')) clearPreparedPrint(); else ++prep.token; $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
 
+  const textTarget=node=>node instanceof Element&&!!node.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-selectable]');
+  document.addEventListener('selectstart',e=>{if(!textTarget(e.target))e.preventDefault()});
+  document.addEventListener('contextmenu',e=>{if(!textTarget(e.target)&&e.target.closest?.('#editor,#modal,.viewer,button,canvas'))e.preventDefault()});
+  document.addEventListener('dragstart',e=>{if(!textTarget(e.target)&&e.target.closest?.('img,canvas,button'))e.preventDefault()});
+  // WebKit sends proprietary gesture events on iOS. Ignore native zoom
+  // gestures in the app; explicit camera / photo controls remain available.
+  for(const type of ['gesturestart','gesturechange'])document.addEventListener(type,e=>{if(!textTarget(e.target))e.preventDefault()},{passive:false});
   document.addEventListener('selectionchange',()=>S.textSelection?.());
 
   // ================= WIRING =================
@@ -1420,6 +1458,7 @@
     $('#addPhoto').onclick = () => addExtra('photo');
     $('#addText').onclick = () => addExtra('text');
     $('#decorateCard').onclick = decorationEditor;
+    $('#cardFront').onclick = ()=>cardFront();
     $('#projName').onclick = () => {
       const n = prompt('Project name', S.project.name);
       if (n && n.trim()) { S.project.name = n.trim(); $('#projName').textContent = S.project.name; scheduleSave(); }

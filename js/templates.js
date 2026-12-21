@@ -92,8 +92,8 @@
 
   KS.DEFAULTS = {
     collage: { paper: 'letter', orient: 'portrait', layout: 'grid4', gap: 0.12, margin: 0.3, radius: 0, frame: 'none', bg: '#ffffff', title: false, theme: 'classic' },
-    card: { fold: 'half', paper: 'letter', theme: 'birthday', front: 'framed', insideLeft: 'blank', guides: true },
-    flat: { size: '5x7', orient: 'portrait', theme: 'classic', front: 'framed', back: 'note', printOn: 'exact' },
+    card: { fold: 'half', paper: 'letter', theme: 'birthday', front: 'framed', coverInset: 0, coverOverlays: false, insideLeft: 'blank', guides: true },
+    flat: { size: '5x7', orient: 'portrait', theme: 'classic', front: 'framed', coverInset: 0, coverOverlays: false, back: 'note', printOn: 'exact' },
     prints: { size: '4x6', paper: 'letter', mode: 'different', border: false, cut: true },
   };
 
@@ -162,7 +162,11 @@
   }
 
   // ---------- shared panel designs ----------
-  function frontEls(style, W, H, th, effect) {
+  function frontEls(style, W, H, th, effect, settings={}) {
+    if(style==='cover'){
+      const m=[0,.125,.25].includes(settings.coverInset)?settings.coverInset:0;
+      return [P('front-cover',m,m,W-2*m,H-2*m,{coverArtwork:true})];
+    }
     const mn = Math.min(W, H), m = mn * 0.08, els = [], S = th.sample;
     const tSize = mn * 72 * 0.12, sSize = mn * 72 * 0.05;
     const land = W > H * 1.15;
@@ -304,7 +308,7 @@
     const PW = quarter ? P0.w / 2 : P0.h / 2;
     const PH = quarter ? P0.h / 2 : P0.w;
     const surfaces = [
-      { key: 'front', label: 'Front', w: PW, h: PH, bg: th.bg, elements: frontEls(s.front, PW, PH, th,s.effect) },
+      { key: 'front', label: 'Front', w: PW, h: PH, bg: s.front==='cover'?'#ffffff':th.bg, elements: frontEls(s.front, PW, PH, th,s.effect,s) },
       { key: 'inside', label: 'Inside', w: PW * 2, h: PH, bg: th.panel, elements: insideEls(s.insideLeft, PW, PH, th,s.effect) },
       { key: 'back', label: 'Back', w: PW, h: PH, bg: th.panel, elements: backEls(PW, PH, th) },
     ];
@@ -332,7 +336,7 @@
   function buildFlat(pr) {
     const s = pr.settings, th = theme(s.theme);
     const { w: W, h: H } = paperDims(s.size, s.orient);
-    const surfaces = [{ key: 'front', label: 'Front', w: W, h: H, bg: th.bg, elements: frontEls(s.front, W, H, th,s.effect) }];
+    const surfaces = [{ key: 'front', label: 'Front', w: W, h: H, bg: s.front==='cover'?'#ffffff':th.bg, elements: frontEls(s.front, W, H, th,s.effect,s) }];
     if (s.back !== 'none') surfaces.push({ key: 'back', label: 'Back', w: W, h: H, bg: th.panel, elements: s.back === 'postcard' ? postcardBack(W, H, th) : noteBack(W, H, th) });
     let sheets;
     if (s.printOn === 'letter') {
@@ -378,7 +382,7 @@
   KS.decorKeys=sf=>sf.key==='inside'?['inside-left','inside-right']:[sf.key];
   KS.isTemplateVisible=(sf,el,settings)=>{
     const hidden=settings.templateHidden||[];
-    if(el.extra)return true;
+    if(el.extra||el.coverArtwork)return true;
     if(el.role&&hidden.includes(sf.key+':'+el.role))return false;
     if(el.type==='text')return !hidden.includes(sf.key+':text');
     // A personal photo placed into a template spot is not starter artwork.
@@ -386,18 +390,20 @@
     return !hidden.includes(sf.key+':art');
   };
   function decorateCard(sf,settings,c){
-    const backgrounds=[],borders=[];
+    const backgrounds=[],borders=[],paperBorders=[];
     for(const key of KS.decorKeys(sf)){
       const cfg=settings.cardDecor?.[key];if(!cfg)continue;
       const d={...KS.decorDefault,...cfg},bounds=KS.decorPanelBounds(sf,key);
       const photo=c['border-'+key]?.photo;
-      if(photo?.id)borders.push({type:'photo',...bounds,photo,customDecoration:true,borderImage:true});
+      if(photo?.id)(photo.fit==='contain'?paperBorders:borders).push({type:'photo',...bounds,photo,customDecoration:true,borderImage:true});
       if(d.bg)backgrounds.push(R(bounds.x,bounds.y,bounds.w,bounds.h,{fill:d.bg,customDecoration:true}));
       if(d.frame!=='none'||d.motif!=='none')borders.push({type:'cardDecor',...bounds,decoration:d,customDecoration:true});
     }
     // Art and photo slots are below the new frame; personal additions remain topmost.
     const firstExtra=sf.elements.findIndex(e=>e.extra),i=firstExtra<0?sf.elements.length:firstExtra;
-    sf.elements=[...backgrounds,...sf.elements.slice(0,i),...borders,...sf.elements.slice(i)];
+    const base=sf.elements.slice(0,i),idx=base.findIndex(el=>el.type==='text'||el.coverArtwork);
+    const splitAt=idx<0?base.length:idx;
+    sf.elements=[...backgrounds,...base.slice(0,splitAt),...paperBorders,...base.slice(splitAt),...borders,...sf.elements.slice(i)];
   }
 
   // Build a project and merge the user's per-role content (photos, text, style overrides).
@@ -407,6 +413,7 @@
     const th = theme(pr.settings.theme);
     // User-added photos & text boxes (stored as fractions of the surface so they survive size changes)
     b.surfaces.forEach((sf) => {
+      if(sf.key==='front'&&pr.settings.front==='cover'&&!pr.settings.coverOverlays)return;
       ((pr.extras || {})[sf.key] || []).forEach((it) => {
         const role = 'x-' + it.id, x = it.fx * sf.w, y = it.fy * sf.h, w = it.fw * sf.w, h = it.fh * sf.h;
         if (it.type === 'photo') sf.elements.push(P(role, x, y, w, h, { rot: it.rot || 0, extra: true }));
@@ -429,7 +436,7 @@
     });
     if(cardTypes.includes(pr.type))for(const sf of b.surfaces){
       sf.elements=sf.elements.filter(el=>KS.isTemplateVisible(sf,el,pr.settings));
-      decorateCard(sf,pr.settings,c);
+      if(!(sf.key==='front'&&pr.settings.front==='cover'&&!pr.settings.coverOverlays))decorateCard(sf,pr.settings,c);
     }
     b.paper = KS.paper?.isClassic(pr.settings.effect) ? KS.paper.layersFor(pr.settings.effect,pr.settings) : null;
     b.byKey = Object.fromEntries(b.surfaces.map((s) => [s.key, s]));

@@ -287,7 +287,7 @@
     ctx.translate((el.x + el.w / 2) * s, (el.y + el.h / 2) * s);
     if (el.rot) ctx.rotate((el.rot * Math.PI) / 180);
     const w = el.w * s, h = el.h * s;
-    if(el.borderImage){const img=o.getImage(el.photo.id,'none');if(img)ctx.drawImage(img,-w/2,-h/2,w,h)}
+    if(el.borderImage){if(el.photo.fit==='contain')drawPhoto(ctx,el,s,o);else{const img=o.getImage(el.photo.id,'none');if(img)ctx.drawImage(img,-w/2,-h/2,w,h)}}
     else if(el.type==='cardDecor')cardDecoration(ctx,w,h,el.decoration);
     else if(el.type==='insideArt'&&KS.paper?.isClassic(el.effect)){
       KS.paper.decor(ctx,w,h,el.effect,true);
@@ -314,7 +314,7 @@
     } else if (el.type === 'photo') drawPhoto(ctx, el, s, o);
     else if (el.type === 'text') drawText(ctx, el, s, o);
 
-    if (o.preview && o.sel && el.role === o.sel) {
+    if (o.preview && o.sel && el.role === o.sel && !el.coverArtwork) {
       ctx.save();
       ctx.strokeStyle = '#d4573b';
       ctx.lineWidth = 2.5;

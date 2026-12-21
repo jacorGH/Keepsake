@@ -13,3 +13,5 @@ illustrations.
 The eight vintage-style deluxe Christmas scene illustrations were generated
 for Keepsake and are included under the same CC0 dedication to the extent
 rights can be held. No third-party commercial card art is bundled.
+
+art/frames/ contains the three user-supplied Christmas border artwork sheets, included at the user’s request for this personal card-design collection.

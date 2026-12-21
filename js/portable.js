@@ -15,7 +15,7 @@
  const ident=x=>str(x,150)&&/^[\w-]+$/.test(x);
  const safeName=x=>{valid(str(x,240)&&x.trim(),'Invalid design name.');return x.trim()};
  const refsProject=p=>[...Object.values(p.content||{}).map(v=>v.photo?.id),...(p.settings?.popupLayers||[]).map(l=>l.photoId)].filter(Boolean);
- const refsStencil=s=>(s.layers||[]).map(l=>l.photoId).filter(Boolean);
+ const refsStencil=s=>[...(s.layers||[]).map(l=>l.photoId),s.artwork?.cover,...(s.artwork?.borders||[]),...Object.values(s.artwork?.panels||{})].filter(Boolean);
  function bytesTo64(data){const bytes=new Uint8Array(data),out=[];for(let i=0;i<bytes.length;i+=0x6000)out.push(btoa(String.fromCharCode(...bytes.subarray(i,i+0x6000))));return out.join('')}
  function decode64(s){
   valid(str(s,32*1024*1024)&&s.length%4===0&&/^[A-Za-z0-9+/]*={0,2}$/.test(s),'Invalid or oversized image data.');
@@ -59,11 +59,12 @@
  }
  function settings(type,s){
   valid(goodObj(s));const d=KS.DEFAULTS[type],out={...d};
-  const enums={paper:Object.keys(KS.PAPERS),orient:['portrait','landscape'],layout:KS.LAYOUTS.map(l=>l.id),frame:['none','border','polaroid'],theme:Object.keys(KS.THEMES),fold:['half','quarter'],front:['art','full','clean','framed','trio','text'],insideLeft:['art','blank','photo','quote'],back:['none','note','postcard'],printOn:['exact','letter'],mode:['different','repeat'],size:type==='flat'?['4x6','5x7']:Object.keys(KS.PRINT_SIZES)};
+  const enums={paper:Object.keys(KS.PAPERS),orient:['portrait','landscape'],layout:KS.LAYOUTS.map(l=>l.id),frame:['none','border','polaroid'],theme:Object.keys(KS.THEMES),fold:['half','quarter'],front:['art','full','clean','framed','trio','text','cover'],insideLeft:['art','blank','photo','quote'],back:['none','note','postcard'],printOn:['exact','letter'],mode:['different','repeat'],size:type==='flat'?['4x6','5x7']:Object.keys(KS.PRINT_SIZES)};
   const bounds={gap:[0,.5],margin:[0,1],radius:[0,.6]};
   for(const k of Object.keys(d)){
    if(!own(s,k))continue;const v=s[k];
    if(enums[k])valid(oneOf(v,enums[k]),'Unknown '+k+' setting.');
+   else if(k==='coverInset')valid([0,.125,.25].includes(v),'Invalid cover margin.');
    else if(bounds[k])valid(num(v,...bounds[k]));
    else if(k==='bg')valid(color(v));else if(typeof d[k]==='boolean')valid(typeof v==='boolean');
    out[k]=v
@@ -131,7 +132,17 @@
  }
  function stencil(v){
   valid(goodObj(v)&&ident(v.id)&&P.isClassic(v.base),'Invalid stencil.');
-  return {id:v.id,name:safeName(v.name),base:v.base,layers:layers(v.layers),updated:num(v.updated,0,1e14)?v.updated:Date.now()}
+  let artwork;
+  if(v.artwork!=null){
+   const a=v.artwork;valid(goodObj(a)&&Array.isArray(a.borders)&&a.borders.length<=24&&a.borders.every(ident)&&goodObj(a.panels||{}),'Invalid artwork set.');
+   artwork={borders:[...new Set(a.borders)],panels:{}};
+   if(a.cover!=null){valid(ident(a.cover),'Invalid cover artwork reference.');artwork.cover=a.cover}
+   if(a.fit!=null){valid(['contain','cover'].includes(a.fit));artwork.fit=a.fit}
+   if(a.inset!=null){valid([0,.125,.25].includes(a.inset));artwork.inset=a.inset}
+   for(const [k,id] of Object.entries(a.panels||{})){valid(own(KS.cardDecorPanels,k)&&artwork.borders.includes(id),'Invalid border assignment.');artwork.panels[k]=id}
+  }
+  const ls=Array.isArray(v.layers)&&v.layers.length===0&&artwork&&(artwork.cover||artwork.borders.length)?[]:layers(v.layers);
+  return {id:v.id,name:safeName(v.name),base:v.base,layers:ls,...(artwork?{artwork}:{}),updated:num(v.updated,0,1e14)?v.updated:Date.now()}
  }
  async function exportFile(kind,selection){
   let snapshot;
@@ -148,9 +159,14 @@
   let missing=0;
   function prune(p,isStencil=false){
     if(!isStencil)for(const c of Object.values(p.content||{}))if(c.photo?.id&&!imgs.has(c.photo.id)){delete c.photo;missing++}
+    if(isStencil&&p.artwork){
+      const a=p.artwork;if(a.cover&&!imgs.has(a.cover)){delete a.cover;missing++}
+      const keep=a.borders.filter(id=>imgs.has(id));missing+=a.borders.length-keep.length;a.borders=keep;
+      for(const [k,id] of Object.entries(a.panels))if(!keep.includes(id))delete a.panels[k];
+    }
     let ls=isStencil?p.layers:p.settings?.popupLayers;
     if(ls){const keep=ls.filter(l=>!l.photoId||imgs.has(l.photoId));missing+=ls.length-keep.length;
-     if(isStencil)p.layers=keep.length?keep:P.layersFor(p.base);else p.settings.popupLayers=keep}
+     if(isStencil)p.layers=keep.length||p.artwork?.cover||p.artwork?.borders?.length?keep:(P.layersFor(p.base).length?P.layersFor(p.base):[{piece:'heart',size:.65,x:0,y:.5,depth:.18}]);else p.settings.popupLayers=keep}
   }
   projects.forEach(x=>prune(x));stencils.forEach(x=>prune(x,true));
   const ids=kind==='backup'?[...imgs.keys()]:[...new Set([...projects.flatMap(refsProject),...stencils.flatMap(refsStencil)])];
@@ -199,7 +215,9 @@
    Object.values(p.content).forEach(c=>{if(c.photo?.id)c.photo.id=map.get(c.photo.id)});
    (p.settings.popupLayers||[]).forEach(l=>{if(l.photoId)l.photoId=map.get(l.photoId)})
   }
-  for(const s of stencils){s.id=uid('s');s.updated=Date.now();s.layers.forEach(l=>{if(l.photoId)l.photoId=map.get(l.photoId)})}
+  for(const s of stencils){s.id=uid('s');s.updated=Date.now();s.layers.forEach(l=>{if(l.photoId)l.photoId=map.get(l.photoId)});
+    if(s.artwork){const a=s.artwork;if(a.cover)a.cover=map.get(a.cover);a.borders=a.borders.map(id=>map.get(id));for(const k of Object.keys(a.panels))a.panels[k]=map.get(a.panels[k])}
+  }
   onProgress('Saving copies…');await KS.db.importBatch({photos,meta,projects,stencils});
   for(const m of meta)KS.photos.meta.set(m.id,m);
   return {projects,stencils,photos:photos.length}
